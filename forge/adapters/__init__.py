@@ -2,9 +2,9 @@
 
 from .. import rom
 from ..project import ForgeError
-from . import chase
+from . import chase, stallar
 
-ADAPTERS = {'chase': chase}
+ADAPTERS = {'chase': chase, 'stallar': stallar}
 
 
 def get(name):
@@ -15,6 +15,14 @@ def get(name):
 
 def catalog():
     return [{'id': name, **adapter.describe()} for name, adapter in ADAPTERS.items()]
+
+
+def verify(adapter, binary=None):
+    if adapter is stallar:
+        if binary is None:
+            raise ForgeError('Supply the original Stallar 0.1.0 ROM to verify this proof.')
+        return adapter.verify_proof(binary)
+    return adapter.verify_proof()
 
 
 def identify(binary):

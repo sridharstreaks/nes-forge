@@ -9,6 +9,7 @@
   <script defer src="/vendor/jsnes.js"></script>
   <script defer src="/studio.js"></script>
   <script defer src="/workbenches.js"></script>
+  <script defer src="/chr-png.js"></script>
   <script defer src="/adapters.js"></script>
   <script defer src="/recording.js"></script>
 </head>
@@ -170,6 +171,24 @@
               <div id="prg-explanation" class="review" hidden></div>
             </details>
           </section>
+          <section class="panel" id="mesen-panel" hidden aria-labelledby="mesen-title">
+            <div class="panel-heading"><h2 id="mesen-title">Mesen runtime trace</h2></div>
+            <form class="bench-body adapter-form" id="mesen-form">
+              <p class="bench-note">Record RAM values and the physical PRG bytes the emulator reads or executes. Install Mesen 2 and put it on PATH or set <code>STREAKSNES_MESEN</code>.</p>
+              <div class="bench-fields">
+                <label>First frame<input id="mesen-first" type="number" min="1" max="36000" value="1" required></label>
+                <label>Last frame<input id="mesen-last" type="number" min="1" max="36000" value="300" required></label>
+                <label>RAM watches (hex)<input id="mesen-watches" maxlength="224" placeholder="0000, 005B, 005C"></label>
+              </div>
+              <div class="actions">
+                <label class="button file-button">Import trace settings<input type="file" id="mesen-spec" accept=".json"></label>
+                <button type="submit" id="mesen-run">Run trace</button>
+                <button type="button" id="mesen-export" disabled>Export trace JSON</button>
+              </div>
+              <p class="bench-note" id="mesen-status" role="status"></p>
+              <div class="actions" id="mesen-spans"></div>
+            </form>
+          </section>
           <section class="panel" id="tile-panel" hidden>
             <div class="panel-heading"><div><p class="eyebrow">PATTERN TABLES</p><h2>CHR tile editor</h2></div>
               <div class="actions"><button id="prev-page" type="button" aria-label="Previous tile page">←</button><span class="pill" id="page-label"></span><button id="next-page" type="button" aria-label="Next tile page">→</button></div>
@@ -198,6 +217,26 @@
                 <p class="bench-note" id="chr-note">CHR imports begin at the selected tile. RGB palettes affect the tile preview.</p>
                 <div id="chr-exports" class="actions" hidden></div>
               </div>
+            </details>
+            <details id="png-workbench">
+              <summary>Import PNG as CHR</summary>
+              <form id="png-form" class="bench-body adapter-form">
+                <div class="bench-fields">
+                  <label class="button file-button">Open PNG<input type="file" id="png-import" accept="image/png,.png"></label>
+                  <label>Four NES colors (hex)<input id="png-slots" value="0F 01 21 30" maxlength="16" required></label>
+                  <button type="submit" id="png-preview" disabled>Refresh preview</button>
+                </div>
+                <p class="bench-note" id="png-status" role="status">Use an image sized in multiples of 8 pixels. Transparent pixels use color index 0.</p>
+                <div class="png-comparison" id="png-comparison" hidden>
+                  <figure><figcaption>PNG</figcaption><canvas id="png-source" aria-label="Source PNG"></canvas></figure>
+                  <figure><figcaption>NES palette</figcaption><canvas id="png-mapped" aria-label="Quantized NES image"></canvas></figure>
+                </div>
+                <div class="actions">
+                  <button type="button" id="png-download" disabled>Export .chr</button>
+                  <button type="button" id="png-stage" disabled>Stage CHR replacement</button>
+                </div>
+                <div class="actions" id="png-exports" hidden></div>
+              </form>
             </details>
             <form id="tile-prompt" class="prompt-form">
               <label for="tile-brief">Redesign selected tile with AI</label>
@@ -280,9 +319,13 @@
               <label for="adapter-title">Stage title</label>
               <input type="text" id="adapter-title" maxlength="24" required disabled>
               <label for="adapter-map">Stage map</label>
-              <textarea id="adapter-map" class="adapter-map" rows="13" cols="18" maxlength="300" spellcheck="false"
+              <textarea id="adapter-map" class="adapter-map" rows="13" cols="18" maxlength="500" spellcheck="false"
                         aria-describedby="adapter-legend" required disabled></textarea>
               <p id="adapter-legend" class="bench-note"></p>
+              <div class="actions" id="adapter-rom-row" hidden>
+                <label class="button file-button"><span id="adapter-rom-label">Open base ROM</span><input type="file" id="adapter-rom" accept=".nes" disabled></label>
+                <a id="adapter-rom-link" target="_blank" rel="noopener">Get original ROM</a>
+              </div>
               <div class="actions">
                 <label class="button file-button">Import JSON<input type="file" id="adapter-import" accept=".json" disabled></label>
                 <button type="button" id="adapter-export" disabled>Export JSON</button>
@@ -323,11 +366,11 @@
         <aside class="panel preview" aria-labelledby="adapter-preview-heading">
           <div class="panel-heading"><h2 id="adapter-preview-heading">Stage preview</h2></div>
           <div class="bench-body adapter-form">
-            <div class="bench-fields">
+            <div class="bench-fields" id="adapter-stage-choices">
               <label>Cartridge<select id="adapter-variant" disabled></select></label>
               <label>Start stage<select id="adapter-start" disabled></select></label>
             </div>
-            <div class="actions"><button type="button" id="adapter-preview" class="primary" disabled>Play stage</button></div>
+            <div class="actions" id="adapter-preview-action"><button type="button" id="adapter-preview" class="primary" disabled>Play stage</button></div>
             <p class="bench-note" id="adapter-preview-status" role="status">Stage selection is available for the shipped cartridges.</p>
           </div>
           <div id="adapter-player" class="player-slot"></div>

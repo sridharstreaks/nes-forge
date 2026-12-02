@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import webbrowser
 
-from . import adapters, ai, analysis_ai, bps, build, fds, ips, patches, prg, replay, rom
+from . import adapters, ai, analysis_ai, bps, build, fds, ips, mesen, patches, prg, replay, rom
 from .project import ForgeError, apply_plan
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +18,7 @@ ASSETS = {
     '/studio.css': ('studio.css', 'text/css; charset=utf-8'),
     '/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/workbenches.js': ('workbenches.js', 'text/javascript; charset=utf-8'),
+    '/chr-png.js': ('chr-png.js', 'text/javascript; charset=utf-8'),
     '/adapters.js': ('adapters.js', 'text/javascript; charset=utf-8'),
     '/recording.js': ('recording.js', 'text/javascript; charset=utf-8'),
     '/vendor/jsnes.js': ('vendor/jsnes.js', 'text/javascript; charset=utf-8'),
@@ -89,6 +90,8 @@ def handle(path, data):
     if path == '/api/edit-prg':
         binary = decode(data['rom'])
         return binary_edit_result(binary, prg.edit(binary, data['plan']))
+    if path == '/api/mesen-trace':
+        return mesen.trace(decode(data['rom']), data['spec'])
     if path == '/api/read-chr':
         return {'chr': encode(rom.raw_chr(decode(data['rom']), data['start'], data['count']))}
     if path == '/api/write-chr':
@@ -110,15 +113,22 @@ def handle(path, data):
     if path == '/api/adapter-build':
         adapter = adapters.get(data['adapter'])
         stage = data['stage']
+        if adapter is adapters.stallar:
+            base, target, patch, report = adapter.build_extension(stage, decode(data['rom']))
+            return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
+                    'preview': adapter.preview_plan(report['target_sha256'])}
         base, target, patch, report = adapter.build_extension(stage)
         return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
                 'recording': adapter.recording_plan(stage, report)}
     if path == '/api/adapter-preview':
         adapter = adapters.get(data['adapter'])
+        if adapter is adapters.stallar:
+            raise ForgeError('Open a Stallar build and play it from the title.')
         binary, result = adapter.preview_stage(data['variant'], data['stage'])
         return {'rom': encode(binary), **result}
     if path == '/api/adapter-verify':
-        return adapters.get(data['adapter']).verify_proof()
+        binary = decode(data['rom']) if data.get('rom') is not None else None
+        return adapters.verify(adapters.get(data['adapter']), binary)
     if path == '/api/replay':
         return replay.run(decode(data['rom']), data['trace'])
     if path == '/api/replay-preview':

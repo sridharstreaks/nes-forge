@@ -1,8 +1,9 @@
 'use strict';
 
-const adapterState = {catalog: [], selected: null, replayROM: null, trace: null, checking: false, previewing: false};
+const adapterState = {catalog: [], selected: null, baseROM: null, replayROM: null, trace: null,
+  checking: false, previewing: false};
 const editorControls = ['adapter-select', 'adapter-title', 'adapter-map', 'adapter-import',
-  'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build', 'adapter-recheck-compiler'];
+  'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build', 'adapter-recheck-compiler', 'adapter-rom'];
 const replayControls = ['adapter-proof', 'replay-rom', 'replay-trace', 'replay-run'];
 
 function setDisabled(ids, value) {
@@ -34,11 +35,16 @@ function writeStage(stage) {
 function enableEditor() {
   setDisabled(editorControls, false);
   const ready = adapterState.selected.build_available;
+  const needsROM = adapterState.selected.rom_required;
   const button = $('adapter-build');
   const setup = $('adapter-build-setup');
   button.textContent = ready ? 'Build extension' : 'Set up cc65';
+  button.disabled = Boolean(needsROM && !adapterState.baseROM);
   button.classList.toggle('primary', ready);
-  $('adapter-build-note').textContent = ready
+  $('adapter-build-note').textContent = needsROM
+    ? (adapterState.baseROM ? 'Original ROM verified by SHA-256. Builds directly from the cartridge.'
+      : 'Open the original Stallar 0.1.0 ROM to build this section.')
+    : ready
     ? 'Builds the original and extended cartridges and verifies the BPS patch.'
     : 'The Chase compiler (cl65) was not found on Studio’s PATH.';
   if (ready) {
@@ -63,6 +69,7 @@ function updateReplayInputs() {
   const available = selected.replay_available;
   setDisabled(replayControls, checking || !available);
   $('replay-run').disabled = checking || !available || !replayROM || !trace;
+  $('adapter-proof').disabled = checking || !available || Boolean(selected.rom_required && !adapterState.baseROM);
   $('replay-inputs').textContent = available
     ? (replayROM?.name || 'No ROM selected') + ' · ' + (trace?.name || 'No replay selected')
     : 'Install Node.js 18 or later to run controller replays.';
@@ -72,15 +79,30 @@ function selectAdapter(id) {
   const adapter = adapterState.catalog.find(item => item.id === id);
   adapterState.selected = adapter;
   writeStage(adapter.manifest);
+  stopRecording();
+  adapterPlayer.clear();
+  $('adapter-recording').hidden = true;
   $('adapter-legend').textContent = adapter.legend;
+  $('adapter-map').rows = adapter.manifest.map.length;
+  $('adapter-rom-row').hidden = !adapter.rom_required;
+  if (adapter.rom_required) {
+    $('adapter-rom-label').textContent = adapter.rom_label;
+    $('adapter-rom-link').href = adapter.rom_url;
+  }
+  $('adapter-stage-choices').hidden = Boolean(adapter.rom_required);
+  $('adapter-preview-action').hidden = Boolean(adapter.rom_required);
   const variants = Object.entries(adapter.variants).map(([key, variant]) => option(key,
     (key === 'base' ? 'Original · ' : 'Extended · ') + variant.stages.length + ' stages'));
   $('adapter-variant').replaceChildren(...variants);
-  $('adapter-variant').value = 'target';
-  stages();
-  $('adapter-start').value = String(adapter.variants.target.stages.length);
-  setDisabled(['adapter-variant', 'adapter-start', 'adapter-preview'], !adapter.replay_available);
-  $('adapter-preview-status').textContent = adapter.replay_available
+  if (variants.length) {
+    $('adapter-variant').value = 'target';
+    stages();
+    $('adapter-start').value = String(adapter.variants.target.stages.length);
+  }
+  setDisabled(['adapter-variant', 'adapter-start', 'adapter-preview'], !adapter.replay_available || !variants.length);
+  $('adapter-preview-status').textContent = adapter.rom_required
+    ? 'Build the extension, then select Play from title.'
+    : adapter.replay_available
     ? 'Stage selection is available for the shipped cartridges.'
     : 'Install Node.js 18 or later to open a shipped stage.';
   enableEditor();
@@ -106,10 +128,7 @@ function showBuild(build) {
     playAdapterROM(build.rom);
   });
   playBuild.id = 'play-build-title';
-  const jump = actionButton('Jump to Stage 6 & record', () => startRecording(build, name));
-  jump.id = 'record-build';
   box.replaceChildren(
-    jump,
     playBuild,
     actionButton('Use build for replay', () => {
       if (!adapterState.selected.replay_available || adapterState.checking) return;
@@ -122,6 +141,29 @@ function showBuild(build) {
     actionButton('BPS patch', () => download(name + '.bps', build.patch, true)),
     actionButton('Build receipt', () => download(name + '-build.json', build.report)),
   );
+  if (build.recording) {
+    const jump = actionButton('Jump to Stage 6 & record', () => startRecording(build, name));
+    jump.id = 'record-build';
+    box.prepend(jump);
+  }
+  if (build.preview && adapterState.selected.replay_available) {
+    const preview = actionButton('Jump to Ridge Crossing', task('adapter', async () => {
+      const selected = adapterState.selected;
+      preview.disabled = true;
+      status('adapter', 'Replaying to Ridge Crossing…');
+      try {
+        const {snapshot} = await api('replay-preview', {rom: build.rom, trace: build.preview});
+        if (selected !== adapterState.selected) return;
+        playAdapterROM(build.rom, snapshot);
+        $('adapter-preview-status').textContent = 'Ridge Crossing · replay checkpoint verified.';
+        $('adapter-preview-heading').scrollIntoView({block: 'nearest'});
+        status('adapter', 'Ridge Crossing is ready to play.');
+      } finally {
+        preview.disabled = false;
+      }
+    }));
+    box.prepend(preview);
+  }
   updateRecordingControls();
   box.hidden = false;
 }
@@ -183,10 +225,23 @@ click('adapter-build', task('adapter', async () => {
   await editStage(async () => {
     $('adapter-downloads').hidden = true;
     status('adapter', 'Building cartridges and verifying the BPS patch…');
-    const build = await api('adapter-build', {adapter: adapterState.selected.id, stage});
+    const {selected, baseROM} = adapterState;
+    const build = await api('adapter-build', {adapter: selected.id, stage,
+      rom: selected.rom_required ? baseROM : undefined});
     showBuild(build);
-    status('adapter', 'Built ' + stage.title + '. BPS patch verified.');
+    const added = build.report.added_columns;
+    status('adapter', 'Built ' + stage.title + '. ' + (added ? added + ' columns appended. ' : '') + 'BPS patch verified.');
   });
+}));
+onFile('adapter-rom', 'adapter', file => editStage(async () => {
+  const rom = await binary(file);
+  const match = await api('identify-adapter', {rom});
+  if (match.adapter !== adapterState.selected.id || match.variant !== 'base') {
+    throw new Error('Choose the original Stallar 0.1.0 ROM from the linked release.');
+  }
+  adapterState.baseROM = rom;
+  updateReplayInputs();
+  status('adapter', 'Matched Stallar 0.1.0 by SHA-256.');
 }));
 click('adapter-recheck-compiler', benchTask('adapter-compiler-status', async () => {
   note('adapter-compiler-status', 'Checking for cl65…');
@@ -204,6 +259,7 @@ click('adapter-recheck-compiler', benchTask('adapter-compiler-status', async () 
   }
 }));
 click('adapter-preview', async () => {
+  const selected = adapterState.selected;
   adapterState.previewing = true;
   const controls = ['adapter-preview', 'adapter-variant', 'adapter-start'];
   setDisabled(controls, true);
@@ -214,14 +270,15 @@ click('adapter-preview', async () => {
   const note = $('adapter-preview-status');
   note.textContent = 'Replaying to ' + label + '…';
   try {
-    const {rom, snapshot} = await api('adapter-preview', {adapter: adapterState.selected.id, variant, stage});
+    const {rom, snapshot} = await api('adapter-preview', {adapter: selected.id, variant, stage});
+    if (selected !== adapterState.selected) return;
     note.textContent = label + ' · entry checkpoint verified.';
     playAdapterROM(rom, snapshot);
   } catch (error) {
     note.textContent = error.message;
   } finally {
     adapterState.previewing = false;
-    setDisabled(controls, false);
+    if (selected === adapterState.selected) setDisabled(controls, false);
     updateRecordingControls();
   }
 });
@@ -246,9 +303,11 @@ click('replay-run', task('replay', () => checkReplay('Running controller replay�
   status('replay', 'Replay passed at ' + report.frames.toLocaleString() + ' frames.');
 })));
 click('adapter-proof', task('replay', () => checkReplay('Verifying the base and extended playthroughs…', async () => {
-  const proof = await api('adapter-verify', {adapter: adapterState.selected.id});
+  const {selected, baseROM} = adapterState;
+  const proof = await api('adapter-verify', {adapter: selected.id, rom: selected.rom_required ? baseROM : undefined});
   $('replay-results').append(replayReport('Original', proof.base), replayReport('Extended', proof.target));
-  status('replay', proof.shared_checkpoints + ' original checkpoints matched through the Stage 5 clear. ' +
+  status('replay', selected.rom_required ? 'Two opening screens matched. Ridge Crossing and the BPS patch verified.' :
+    proof.shared_checkpoints + ' original checkpoints matched through the Stage 5 clear. ' +
     'Both endings and the BPS patch verified.');
 })));
 

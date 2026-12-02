@@ -191,6 +191,10 @@ canvas { image-rendering: pixelated; }
 #prg-vectors button { min-height: 30px; font: .72rem ui-monospace, monospace; }
 
 .adapter-form { display: grid; gap: .6rem; }
+.png-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.png-comparison figure { margin: 0; min-width: 0; }
+.png-comparison figcaption { color: var(--soft); font-size: .8rem; margin-bottom: .35rem; }
+.png-comparison canvas { display: block; width: min(100%, 16rem); height: auto; background: var(--inset); }
 .adapter-map { width: min(100%, 21rem); font: 1rem/1.3 ui-monospace, monospace; white-space: pre; overflow-x: auto; }
 #replay-results details { border-top: 1px solid var(--line); padding: .65rem 0; }
 #replay-results ul { margin: .5rem 0 0; padding-left: 1.4rem; color: var(--soft); }

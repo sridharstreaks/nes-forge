@@ -9,7 +9,7 @@ function updateRecordingControls() {
   const busy = startingRecording || Boolean(activeRecording);
   const unavailable = !adapterState.selected?.replay_available;
   const playing = busy || adapterState.previewing;
-  $('adapter-preview').disabled = playing || unavailable;
+  $('adapter-preview').disabled = playing || unavailable || Boolean(adapterState.selected?.rom_required);
   if ($('record-build')) $('record-build').disabled = playing || unavailable;
   if ($('play-build-title')) $('play-build-title').disabled = playing;
   if (busy && adapterPlayer.nes) adapterPlayer.controls.reset.disabled = true;
@@ -104,11 +104,13 @@ class ChaseRecording {
 async function startRecording(build, name) {
   if (!build.recording || startingRecording || activeRecording || adapterState.previewing) return;
   startingRecording = true;
+  const adapter = adapterState.selected;
   updateRecordingControls();
   recordingNote('Replaying the original stages and checking the edited Stage 6…');
   $('adapter-preview-heading').scrollIntoView({block: 'nearest'});
   try {
     const {snapshot} = await api('replay-preview', {rom: build.rom, trace: build.recording.prefix});
+    if (adapter !== adapterState.selected) return;
     playAdapterROM(build.rom, snapshot);
     if (!adapterPlayer.nes) throw new Error('The emulator could not load the Stage 6 checkpoint.');
     const recording = new ChaseRecording(build, name);

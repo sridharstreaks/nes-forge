@@ -5,8 +5,8 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import adapters, ai, analysis_ai, build, fds, patches, prg, replay, rom, server
-from .adapters import chase
+from . import adapters, ai, analysis_ai, build, fds, mesen, patches, prg, replay, rom, server
+from .adapters import chase, stallar
 from .project import ForgeError, apply_plan
 
 
@@ -53,6 +53,7 @@ def cli():
         'write-chr': ('Replace a contiguous raw .chr range on a matching base', ('rom', 'payload', 'output')),
         'disassemble': ('Decode a PRG region to JSON, optionally with a FCEUX CDL', ('rom', 'output')),
         'trace': ('Walk static NROM paths from interrupt vectors', ('rom', 'output')),
+        'mesen-trace': ('Record CPU RAM and physical PRG access in Mesen', ('rom', 'output')),
         'explain-prg': ('Generate AI observations for a PRG listing', ('rom', 'brief', 'output')),
         'edit-prg': ('Apply length-preserving byte edits to a matching PRG', ('rom', 'plan', 'output')),
         'inspect-fds': ('List fwNES disk sides, file blocks and offsets', ('disk',)),
@@ -65,6 +66,7 @@ def cli():
         'verify-adapter': ('Verify a game adapter’s packaged patch and playthroughs', ()),
         'replay': ('Run a controller replay and check its RAM and PPU checkpoints', ('rom', 'trace')),
         'extend-chase': ('Build Chase with an appended stage and export its BPS patch', ('output',)),
+        'extend-stallar': ('Append columns to Stallar’s opening from the released ROM', ('rom', 'output')),
     }
     for action, (help_text, positionals) in arguments.items():
         command = options.add_parser(action, help=help_text)
@@ -82,6 +84,8 @@ def cli():
         options.choices[action].add_argument('--origin', type=integer)
         options.choices[action].add_argument('--cdl', type=Path)
     options.choices['trace'].add_argument('--count', type=integer, default=512)
+    options.choices['mesen-trace'].add_argument('--spec', type=Path)
+    options.choices['mesen-trace'].add_argument('--mesen', type=Path)
     for action in ('extract-fds', 'replace-fds'):
         options.choices[action].add_argument('--side', type=integer, required=True)
         options.choices[action].add_argument('--index', type=integer, required=True)
@@ -89,7 +93,9 @@ def cli():
         options.choices[action].add_argument('--sha256', required=True)
     options.choices['make-patch'].add_argument('--format', choices=['bps', 'ips'], default='bps')
     options.choices['extend-chase'].add_argument('--stage', type=Path, default=chase.STAGE)
+    options.choices['extend-stallar'].add_argument('--stage', type=Path, default=stallar.STAGE)
     options.choices['verify-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
+    options.choices['verify-adapter'].add_argument('--rom', type=Path)
     args = parser.parse_args()
 
     try:
@@ -125,6 +131,9 @@ def cli():
                 write_json(args.output, result)
             case 'trace':
                 write_json(args.output, prg.trace(read_binary(args.rom), args.count))
+            case 'mesen-trace':
+                spec = replay.parse_trace(read_binary(args.spec, replay.MAX_TRACE)) if args.spec else {}
+                write_json(args.output, mesen.trace(read_binary(args.rom), spec, args.mesen))
             case 'edit-prg':
                 args.output.write_bytes(prg.edit(read_binary(args.rom), read_json(args.plan)))
             case 'inspect-fds':
@@ -145,12 +154,20 @@ def cli():
             case 'identify-adapter':
                 print(emit_json(adapters.identify(read_binary(args.rom))), end='')
             case 'verify-adapter':
-                print(emit_json(adapters.get(args.adapter).verify_proof()), end='')
+                adapter = adapters.get(args.adapter)
+                print(emit_json(adapters.verify(adapter, read_binary(args.rom) if args.rom else None)), end='')
             case 'replay':
                 trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
                 print(emit_json(replay.run(read_binary(args.rom), trace)), end='')
             case 'extend-chase':
                 print(emit_json(chase.extend(args.output, args.stage)), end='')
+            case 'extend-stallar':
+                _, target, patch, report = stallar.build_extension(read_json(args.stage), read_binary(args.rom))
+                args.output.mkdir(parents=True, exist_ok=True)
+                (args.output / 'Stallar-Extended.nes').write_bytes(target)
+                (args.output / 'Stallar-Extended.bps').write_bytes(patch)
+                write_json(args.output / 'build.json', report)
+                print(emit_json(report), end='')
     except (OSError, ValueError, RecursionError) as error:
         parser.exit(1, f'streaksnes: {error}\n')
 

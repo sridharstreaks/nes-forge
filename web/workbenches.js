@@ -156,6 +156,65 @@ $('prg-controls').addEventListener('submit', benchTask('prg-status', async event
   event.preventDefault();
   await readCode(linearInput());
 }));
+let mesenReport, mesenSettings = {}, mesenRun = 0;
+document.addEventListener('forge-cartridge-loaded', () => {
+  mesenRun++;
+  mesenReport = null;
+  mesenSettings = {};
+  $('mesen-panel').hidden = false;
+  $('mesen-run').disabled = false;
+  $('mesen-export').disabled = true;
+  $('mesen-first').value = 1;
+  $('mesen-last').value = 300;
+  $('mesen-watches').value = '';
+  $('mesen-spans').replaceChildren();
+  note('mesen-status', '');
+});
+benchFile('mesen-spec', 'mesen-status', async file => {
+  const spec = await fileJSON(file);
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Choose a trace settings JSON object.');
+  if (spec.watches !== undefined && (!Array.isArray(spec.watches) ||
+      spec.watches.some(address => !Number.isInteger(address)))) {
+    throw new Error('Trace watch addresses must be integers.');
+  }
+  mesenSettings = spec;
+  $('mesen-first').value = spec.first_frame ?? 1;
+  $('mesen-last').value = spec.frames ?? 300;
+  $('mesen-watches').value = (spec.watches ?? []).map(address => hex(address)).join(', ');
+  note('mesen-status', 'Trace settings loaded.');
+});
+$('mesen-form').addEventListener('submit', benchTask('mesen-status', async event => {
+  event.preventDefault();
+  const spec = {...mesenSettings, first_frame: Number($('mesen-first').value),
+    frames: Number($('mesen-last').value),
+    watches: $('mesen-watches').value.split(',').filter(text => text.trim()).map(text => parseHex(text, 'Watch address'))};
+  const pending = ++mesenRun;
+  $('mesen-run').disabled = true;
+  $('mesen-export').disabled = true;
+  $('mesen-spans').replaceChildren();
+  note('mesen-status', 'Recording runtime access in Mesen…');
+  try {
+    const report = await api('mesen-trace', {rom: state.rom, spec});
+    if (pending !== mesenRun) return;
+    mesenReport = report;
+    $('mesen-export').disabled = false;
+    const spans = report.prg_access.filter(span => span.read);
+    const bytes = spans.reduce((sum, span) => sum + span.length, 0);
+    note('mesen-status', bytes + ' PRG bytes read · ' + report.samples.length + ' RAM samples.');
+    $('mesen-spans').replaceChildren(...spans.sort((a, b) => b.length - a.length).slice(0, 6).map(span =>
+      actionButton('Read ' + hex(span.prg_offset) + ' · ' + span.length + ' B', benchTask('prg-status', async () => {
+        $('prg-offset').value = hex(span.prg_offset);
+        $('prg-origin').value = '';
+        await readCode(linearInput());
+        $('prg-title').scrollIntoView({block: 'nearest'});
+      }))));
+  } catch (error) {
+    if (pending === mesenRun) throw error;
+  } finally {
+    if (pending === mesenRun) $('mesen-run').disabled = false;
+  }
+}));
+click('mesen-export', () => download(stem(state.romName) + '-mesen.json', mesenReport));
 click('walk-prg', benchTask('prg-status', () => readCode({mode: 'trace', count: 512})));
 click('next-prg', benchTask('prg-status', async () => {
   const next = codeBench.listing.next_offset;
