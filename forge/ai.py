@@ -55,12 +55,16 @@ Preserve features unless the brief requests a change. The user will review the p
     return checked(result)
 
 
+def configured_model():
+    return os.environ.get('TILEHARBOR_MODEL') or os.environ.get('NES_FORGE_MODEL')
+
+
 def validated_proposal(prompt, context, brief, validate_result):
     if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 3000:
         raise ForgeError('The AI brief needs 1–3,000 characters.')
-    key, model = os.environ.get('OPENAI_API_KEY'), os.environ.get('NES_FORGE_MODEL')
+    key, model = os.environ.get('OPENAI_API_KEY'), configured_model()
     if not key or not model:
-        raise ForgeError('Set OPENAI_API_KEY and NES_FORGE_MODEL to generate an AI proposal.')
+        raise ForgeError('Set OPENAI_API_KEY and TILEHARBOR_MODEL to generate an AI proposal.')
     messages = [{'role': 'system', 'content': prompt},
                 {'role': 'user', 'content': json.dumps({**context, 'brief': brief})}]
     for _ in range(2):

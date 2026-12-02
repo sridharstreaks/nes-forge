@@ -1,9 +1,10 @@
 # NES tool coverage
 
-Nes Forge connects original game creation, binary inspection, checked edits, emulator playtests, and patch export. External editors and debuggers fit through their file formats or scripting interfaces.
+TileHarbor connects original game creation, binary inspection, checked edits, emulator playtests, and patch export. External editors and debuggers fit through their file formats or scripting interfaces.
 
-| Utility or reference | How it fits Nes Forge |
+| Utility or reference | How it fits TileHarbor |
 | --- | --- |
+| [Cartridge extractor from the-pepsi-kid’s NES Forge](third_party/nes-forge-extractor/README.md) | Included as a standalone tool for raw PRG and CHR bank dumps, CHR contact sheets, and ROM-relative provenance. |
 | NESExplorer and NESInfo | **In v0.2.** iNES and NES 2.0 metadata, mapper, mirroring, bank locations, hashes, CHR bytes and PRG listings. |
 | NESRevPlus and NESRev Studio | **In v0.2.** Official 6502 decoding, NROM vector traversal and guarded fixed-size PRG edits. Interactive bank switching, symbols and reassemblable source are future work. |
 | FDS Explorer | **In v0.2.** Inspect fwNES sides, list file blocks, extract payloads, replace equal-size files and make patches. Repacking, QD and disk playback need separate support. |

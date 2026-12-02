@@ -138,7 +138,7 @@ def cli():
             case 'extend-chase':
                 print(emit_json(chase.extend(args.output, args.stage)), end='')
     except (OSError, ValueError, RecursionError) as error:
-        parser.exit(1, f'Nes Forge: {error}\n')
+        parser.exit(1, f'TileHarbor: {error}\n')
 
 
 if __name__ == '__main__':

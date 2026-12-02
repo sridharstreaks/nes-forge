@@ -133,7 +133,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         if self.path == '/api/demo':
             self.reply({'project': load_example('signal-below.json'), 'plan': load_example('extend-signal.json'),
-                        'ai': bool(os.getenv('OPENAI_API_KEY') and os.getenv('NES_FORGE_MODEL'))})
+                        'ai': bool(os.getenv('OPENAI_API_KEY') and ai.configured_model())})
         elif self.path == '/api/demo-fds':
             self.reply({'disk': encode((SAMPLE / 'cartridges' / 'forge-data-demo.fds').read_bytes())})
         elif self.path in ASSETS:
@@ -171,7 +171,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 def serve(port, open_browser=False):
     with ThreadingHTTPServer(('127.0.0.1', port), StudioHandler) as server:
         url = f'http://127.0.0.1:{server.server_port}/'
-        print(f'Nes Forge Studio running at {url}', flush=True)
+        print(f'TileHarbor Studio running at {url}', flush=True)
         if open_browser:
             webbrowser.open(url)
         try:

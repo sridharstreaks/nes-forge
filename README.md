@@ -1,12 +1,12 @@
-# Nes Forge Studio v0.3.1
+# TileHarbor Studio v0.3.1
 
-Nes Forge is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
+TileHarbor is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
 
 ## Launch Studio
 
 Requirements are Python 3.10 or later and a modern web browser. Forge bundles the emulator and uses the Python standard library. Node.js 18 or later is optional for automated playtests.
 
-Extract the ZIP, open a terminal in the `nes-forge` folder, and run:
+Open a terminal in the extracted TileHarbor folder or repository checkout and run:
 
 ```sh
 python3 -m forge serve --open
@@ -26,19 +26,27 @@ On Windows, use `py -3` in place of `python3`. The studio opens at [127.0.0.1:87
 
 Press Enter or tap **Start** to play. Move with the arrow keys or on-screen D-pad. Recover every relay core before entering the exit. Hazards restart the current room. The project is held in memory during the session. Export source JSON before leaving a draft.
 
+## Extract cartridge banks
+
+The optional [cartridge extractor](third_party/nes-forge-extractor/README.md) from the-pepsi-kid's NES Forge exports raw PRG and CHR banks, grayscale tile contact sheets, and JSON with physical file offsets and SHA-256 hashes. It runs locally with Node.js.
+
+```sh
+node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/signal-below.nes /tmp/tileharbor-extraction
+```
+
 ## Extend an external game
 
 Forge adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The Forge adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open the patched cartridge in ROM Lab to play it.
 
 ## Enable live AI
 
-Set `OPENAI_API_KEY` and `NES_FORGE_MODEL` before launching. Use a model available to your API project that supports Chat Completions JSON mode. These shell commands read the key without echoing it:
+Set `OPENAI_API_KEY` and `TILEHARBOR_MODEL` before launching. Existing configurations can still use `NES_FORGE_MODEL`. Use a model available to your API project that supports Chat Completions JSON mode. These shell commands read the key without echoing it:
 
 ```sh
 read -rs -p "OpenAI API key: " OPENAI_API_KEY
 echo
 export OPENAI_API_KEY
-export NES_FORGE_MODEL="gpt-4.1-mini"
+export TILEHARBOR_MODEL="gpt-4.1-mini"
 python3 -m forge serve --open
 ```
 

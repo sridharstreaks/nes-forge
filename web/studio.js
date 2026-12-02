@@ -74,7 +74,7 @@ function download(name, value, isBinary = false) {
 }
 
 function filename(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nes-forge';
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tileharbor';
 }
 
 class Playtest {
@@ -815,7 +815,7 @@ task('project', async () => {
   document.dispatchEvent(new Event('forge-provider-loaded'));
   $('provider').textContent = ai ? 'OpenAI configured' : 'AI key needed';
   $('provider').classList.toggle('online', ai);
-  $('provider').title = ai ? 'OpenAI proposal generation is configured.' : 'Set OPENAI_API_KEY and NES_FORGE_MODEL. Example and imported plans work offline.';
+  $('provider').title = ai ? 'OpenAI proposal generation is configured.' : 'Set OPENAI_API_KEY and TILEHARBOR_MODEL. Example and imported plans work offline.';
   $('propose').disabled = !ai;
   $('propose-tile').disabled = !ai;
   setProject(project);
