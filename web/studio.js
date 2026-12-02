@@ -205,6 +205,7 @@ class Playtest {
     this.next = Math.max(now - 35, this.next || now);
     try {
       while (this.next <= now + 1) {
+        this.onStep?.(this.nes, this.held);
         this.nes.frame();
         this.next += 1000 / 60;
       }

@@ -9,10 +9,10 @@ const {NES, Controller} = require('../web/vendor/jsnes.js');
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
-const buttons = new Set(['A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
+const buttons = ['A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
 
 function validateTrace(trace) {
-  assert.ok(trace && trace.version === 1, 'Use a version 1 replay.');
+  assert.ok(trace && (trace.version === 1 || trace.version === 2), 'Use a version 1 or 2 replay.');
   assert.ok(isHash(trace.rom_sha256), 'Replay needs a lowercase SHA-256 ROM hash.');
   assert.ok(integer(trace.frames, 1, 36000), 'Replay must contain 1–36,000 frames.');
   assert.ok(Array.isArray(trace.inputs) && Array.isArray(trace.checks) && trace.checks.length,
@@ -20,10 +20,14 @@ function validateTrace(trace) {
 
   let previous = 0;
   for (const event of trace.inputs) {
-    assert.ok(Array.isArray(event) && event.length === 2, 'Use [frame, button] for each input event.');
-    const [frame, button] = event;
+    assert.ok(Array.isArray(event) && event.length === 2, 'Use [frame, input] for each input event.');
+    const [frame, input] = event;
     assert.ok(integer(frame, previous, trace.frames), 'Controller events must be ordered and within the replay.');
-    assert.ok(button === null || buttons.has(button), 'Use an NES controller button or null.');
+    if (trace.version === 1) {
+      assert.ok(input === null || buttons.includes(input), 'Use an NES controller button or null.');
+    } else {
+      assert.ok(integer(input, 0, 255), 'Use an 8-bit controller mask.');
+    }
     previous = frame;
   }
 
@@ -78,7 +82,7 @@ function replay(rom, trace, callbacks = {}) {
   const checks = [];
   let input = 0;
   let check = 0;
-  let pressed = null;
+  let pressed = 0;
   for (let frame = 0; frame <= frames; frame++) {
     while (trace.checks[check]?.frame === frame) {
       const event = trace.checks[check++];
@@ -95,10 +99,15 @@ function replay(rom, trace, callbacks = {}) {
       return {result: 'pass', rom_sha256: digest, frames, checks, snapshot: nes.toJSON()};
     }
     while (trace.inputs[input]?.[0] === frame) {
-      const [, button] = trace.inputs[input++];
-      if (pressed) nes.buttonUp(1, Controller['BUTTON_' + pressed]);
-      if (button) nes.buttonDown(1, Controller['BUTTON_' + button]);
-      pressed = button;
+      const [, value] = trace.inputs[input++];
+      const next = trace.version === 2 ? value : (value === null ? 0 : 1 << buttons.indexOf(value));
+      for (let i = 0; i < buttons.length; i++) {
+        const bit = 1 << i;
+        if ((next ^ pressed) & bit) {
+          nes[next & bit ? 'buttonDown' : 'buttonUp'](1, Controller['BUTTON_' + buttons[i]]);
+        }
+      }
+      pressed = next;
     }
     if (frame < frames) nes.frame();
   }

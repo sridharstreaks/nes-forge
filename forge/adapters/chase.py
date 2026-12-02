@@ -216,6 +216,49 @@ def proof_binary(variant):
     return (PROOF / VARIANTS[variant]).read_bytes()
 
 
+def recording_plan(stage, receipt):
+    """Retarget the first five stages and check the new maze at its entry."""
+    reference = proof_trace('target')
+    original_symbols = proof_receipt()['target_symbols']
+    symbols = receipt['target_symbols']
+    relocated = {original_symbols[name]: symbols[name] for name in PINS}
+    entry = stage_entries(reference)[-1]
+    cells = ''.join(stage['map'])
+    gems = cells.count('*')
+    tile_id = {'#': 0x40, '-': 0x40, '*': 0x45, '.': art.FLOOR, **dict.fromkeys('SABC', 0x44)}
+
+    def ram(**values):
+        return [[symbols[name], value] for name, value in values.items()]
+
+    checks = [
+        {**check, 'memory': [[relocated[address], value] for address, value in check['memory']]}
+        for check in reference['checks'] if check['frame'] < entry['frame']
+    ]
+    label = 'Stage 6 ' + stage['title']
+    checks.append({
+        'frame': entry['frame'], 'label': label + ' entered',
+        'memory': ram(game_level=5, game_done=0, game_clear=0, game_lives=4,
+                      items_collected=0, items_count=gems, player_all=4)
+        + [[symbols['map'] + index, tile_id[cell]] for index, cell in enumerate(cells)],
+    })
+    return {
+        'prefix': {
+            'version': 2, 'rom_sha256': receipt['target_sha256'], 'frames': entry['frame'],
+            'inputs': [[frame, replay.BUTTON_MASK.get(button, 0)]
+                       for frame, button in reference['inputs'] if frame < entry['frame']],
+            'checks': checks,
+        },
+        'clear': {'label': label + ' cleared', 'memory': ram(game_level=5, game_done=1, game_clear=1,
+                                                            items_collected=gems, items_count=gems)},
+        'lives_address': symbols['game_lives'],
+        'ending': {
+            'label': reference['checks'][-1]['label'],
+            'nametable_sha256': reference['checks'][-1]['nametable_sha256'],
+            'memory': ram(game_level=6),
+        },
+    }
+
+
 def stage_entries(trace):
     return [check for check in trace['checks']
             if check['label'].startswith('Stage ') and check['label'].endswith(' entered')]

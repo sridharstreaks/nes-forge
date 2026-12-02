@@ -29,6 +29,21 @@ class ChaseAdapterTest(unittest.TestCase):
         with self.assertRaisesRegex(ForgeError, '1 to 5'):
             chase.preview_stage('base', 6)
 
+    def test_recording_prefix_checks_the_edited_layout(self):
+        layout = json.loads((chase.EXAMPLE / 'cobalt-crossing.json').read_bytes())
+        receipt = chase.proof_receipt()
+        plan = chase.recording_plan(layout, receipt)
+        prefix = plan['prefix']
+        entry = dict(prefix['checks'][-1]['memory'])
+        symbols = receipt['target_symbols']
+        self.assertEqual(prefix['version'], 2)
+        self.assertEqual(len(prefix['checks']), 11)
+        self.assertEqual(entry[symbols['items_count']], 80)
+        self.assertEqual(entry[symbols['map'] + 16 + 4], 0xa0)
+        self.assertEqual(entry[symbols['map'] + 16 + 3], 0x44)
+        self.assertEqual(entry[symbols['map'] + 3 * 16 + 3], 0x45)
+        self.assertEqual(dict(plan['clear']['memory'])[symbols['items_collected']], 80)
+
     @unittest.skipUnless(shutil.which('node'), 'Requires Node.js for JSNES replays.')
     def test_proof_preserves_the_original_five_stages(self):
         report = chase.verify_proof()

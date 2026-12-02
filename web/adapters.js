@@ -1,6 +1,6 @@
 'use strict';
 
-const adapterState = {catalog: [], selected: null, replayROM: null, trace: null, checking: false};
+const adapterState = {catalog: [], selected: null, replayROM: null, trace: null, checking: false, previewing: false};
 const editorControls = ['adapter-select', 'adapter-title', 'adapter-map', 'adapter-import',
   'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build'];
 const replayControls = ['adapter-proof', 'replay-rom', 'replay-trace', 'replay-run'];
@@ -89,11 +89,16 @@ function showBuild(build) {
   const name = filename(adapterState.selected.name + ' ' + title);
   const baseName = filename(adapterState.selected.name + ' base') + '.nes';
   const box = $('adapter-downloads');
+  const playBuild = actionButton('Play from title', () => {
+    $('adapter-preview-status').textContent = title + ' · starts at the title screen.';
+    playAdapterROM(build.rom);
+  });
+  playBuild.id = 'play-build-title';
+  const jump = actionButton('Jump to Stage 6 & record', () => startRecording(build, name));
+  jump.id = 'record-build';
   box.replaceChildren(
-    actionButton('Play build', () => {
-      $('adapter-preview-status').textContent = title + ' · starts at the title screen.';
-      playAdapterROM(build.rom);
-    }),
+    jump,
+    playBuild,
     actionButton('Use build for replay', () => {
       if (!adapterState.selected.replay_available || adapterState.checking) return;
       adapterState.replayROM = {data: build.rom, name: name + '.nes'};
@@ -105,6 +110,7 @@ function showBuild(build) {
     actionButton('BPS patch', () => download(name + '.bps', build.patch, true)),
     actionButton('Build receipt', () => download(name + '-build.json', build.report)),
   );
+  updateRecordingControls();
   box.hidden = false;
 }
 
@@ -165,8 +171,10 @@ click('adapter-build', task('adapter', async () => {
   });
 }));
 click('adapter-preview', async () => {
+  adapterState.previewing = true;
   const controls = ['adapter-preview', 'adapter-variant', 'adapter-start'];
   setDisabled(controls, true);
+  updateRecordingControls();
   const variant = $('adapter-variant').value;
   const stage = Number($('adapter-start').value);
   const label = $('adapter-start').selectedOptions[0].textContent;
@@ -179,7 +187,9 @@ click('adapter-preview', async () => {
   } catch (error) {
     note.textContent = error.message;
   } finally {
+    adapterState.previewing = false;
     setDisabled(controls, false);
+    updateRecordingControls();
   }
 });
 onFile('replay-rom', 'replay', async file => {

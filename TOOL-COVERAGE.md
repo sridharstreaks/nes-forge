@@ -5,6 +5,7 @@ streaksnes connects original game creation, binary inspection, checked edits, em
 | Utility or reference | How it fits streaksnes |
 | --- | --- |
 | [Cartridge extractor from the-pepsi-kid’s NES Forge](third_party/nes-forge-extractor/README.md) | Included as a standalone tool for raw PRG and CHR bank dumps, CHR contact sheets, and ROM-relative provenance. |
+| [SpriteKiln](https://github.com/brunocpf/spritekiln/tree/864d188071ed45e6f673029d2bc7eb918e17edd7) | Optional ComfyUI authoring tool for pixel sprites, animation frames, and tilesets. A shared PNG-to-CHR import path would map artwork to the target palette, validate 8×8 2bpp tiles and bank capacity, and report game-specific placement limits. SpriteKiln code is GPL-3.0 and its model licenses vary. |
 | NESExplorer and NESInfo | **In v0.2.** iNES and NES 2.0 metadata, mapper, mirroring, bank locations, hashes, CHR bytes and PRG listings. |
 | NESRevPlus and NESRev Studio | **In v0.2.** Official 6502 decoding, NROM vector traversal and guarded fixed-size PRG edits. Interactive bank switching, symbols and reassemblable source are future work. |
 | FDS Explorer | **In v0.2.** Inspect fwNES sides, list file blocks, extract payloads, replace equal-size files and make patches. Repacking, QD and disk playback need separate support. |
@@ -24,7 +25,7 @@ The supplied ROMhacking.net and Goondocks pages were inaccessible during researc
 | Game-specific extensions | streaksnes room projects, exact-base byte edits, and a Studio workbench for the Chase source adapter | Additional game adapters with revision identification, level codecs, compression, relocation, and bank budgets. |
 | Authoring | The streaksnes room engine, tile editor and raw CHR exchange | Scrolling engines, metatiles, nametables, attribute tables, metasprites, asset budgets and project formats for engines such as NESFab or cc65-based games. NEXXT exports raw CHR for the existing tile workflow. |
 | Audio and toolchains | Demo engine pulse effects and a small assembler | Tracker and sound-engine integration such as FamiStudio, plus general ca65/ld65 projects and linker maps. |
-| Compatibility and release | Hash-bound JSNES replays, stage-entry previews, and byte-exact BPS proof for Chase | Additional mapper tests, Mesen-backed replay, FDS runtime checks, and tests on hardware or flash cartridges. |
+| Compatibility and release | Hash-bound JSNES replays, Stage 6 recording for edited Chase builds, and byte-exact BPS proof | Additional mapper tests, Mesen-backed replay, FDS runtime checks, and tests on hardware or flash cartridges. |
 
 Each game adapter should describe the base ROM hash and mapper, the locations and formats of editable data, how much space each bank can use, and the controller sequence that proves a changed level can be entered and cleared. Program ROM offsets in an analysis listing identify file bytes. Gameplay structure requires separate evidence from the game.
 

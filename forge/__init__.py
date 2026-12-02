@@ -1,1 +1,1 @@
-"""streaksnes v0.4.0."""
+"""streaksnes v0.4.1."""

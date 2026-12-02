@@ -1,4 +1,4 @@
-"""Run version 1 controller traces with the bundled JSNES runner."""
+"""Run SHA-256-bound controller traces with the bundled JSNES runner."""
 
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from .project import ForgeError
 
 RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'replay.cjs'
 MAX_TRACE = 1024 * 1024
+BUTTON_MASK = {button: 1 << bit for bit, button in enumerate(('A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT'))}
 
 
 def parse_trace(raw):

@@ -19,6 +19,7 @@ ASSETS = {
     '/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/workbenches.js': ('workbenches.js', 'text/javascript; charset=utf-8'),
     '/adapters.js': ('adapters.js', 'text/javascript; charset=utf-8'),
+    '/recording.js': ('recording.js', 'text/javascript; charset=utf-8'),
     '/vendor/jsnes.js': ('vendor/jsnes.js', 'text/javascript; charset=utf-8'),
 }
 POST_LIMIT = 26 * 1024 * 1024
@@ -108,8 +109,10 @@ def handle(path, data):
         return {'stage': adapters.get(data['adapter']).validate(data['stage'])}
     if path == '/api/adapter-build':
         adapter = adapters.get(data['adapter'])
-        base, target, patch, report = adapter.build_extension(data['stage'])
-        return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report}
+        stage = data['stage']
+        base, target, patch, report = adapter.build_extension(stage)
+        return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
+                'recording': adapter.recording_plan(stage, report)}
     if path == '/api/adapter-preview':
         adapter = adapters.get(data['adapter'])
         binary, result = adapter.preview_stage(data['variant'], data['stage'])
@@ -118,6 +121,11 @@ def handle(path, data):
         return adapters.get(data['adapter']).verify_proof()
     if path == '/api/replay':
         return replay.run(decode(data['rom']), data['trace'])
+    if path == '/api/replay-preview':
+        trace = data['trace']
+        if not isinstance(trace, dict) or type(trace.get('frames')) is not int:
+            raise ForgeError('Expected a replay prefix ending on a checkpoint.')
+        return replay.run(decode(data['rom']), trace, stop_at=trace['frames'])
     raise LookupError
 
 

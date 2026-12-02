@@ -10,6 +10,7 @@
   <script defer src="/studio.js"></script>
   <script defer src="/workbenches.js"></script>
   <script defer src="/adapters.js"></script>
+  <script defer src="/recording.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -319,6 +320,14 @@
             <p class="bench-note" id="adapter-preview-status" role="status">Stage selection is available for the shipped cartridges.</p>
           </div>
           <div id="adapter-player" class="player-slot"></div>
+          <div id="adapter-recording" class="bench-body adapter-form" hidden>
+            <p id="recording-status" class="bench-note" role="status"></p>
+            <div class="actions">
+              <button type="button" id="recording-cancel" hidden>Discard recording</button>
+              <button type="button" class="primary" id="recording-verify" hidden>Verify replay</button>
+              <button type="button" id="recording-export" hidden>Export replay JSON</button>
+            </div>
+          </div>
         </aside>
       </div>
     </div>

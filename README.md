@@ -1,4 +1,4 @@
-# streaksnes Studio v0.4.0
+# streaksnes Studio v0.4.1
 
 streaksnes is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
 
@@ -37,7 +37,7 @@ node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/s
 
 ## Extend an external game
 
-streaksnes adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The streaksnes adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open **Adapters → Stage preview** and choose an original stage or **Stage 6 Cobalt Circuit**. Stage selection starts a Studio playtest from a checked controller replay and preserves the exported ROM’s original title screen. A newly built layout can be played from the title screen or verified with its own matching replay.
+streaksnes adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The streaksnes adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open **Adapters → Stage preview** and choose an original stage or **Stage 6 Cobalt Circuit**. Stage selection starts a Studio playtest from a checked controller replay and preserves the exported ROM’s original title screen. For an edited layout, select **Build extension → Jump to Stage 6 & record**. Clear the maze, wait for **WELL DONE**, then use **Verify replay → Export replay JSON**. Also export the extended ROM, since the replay is tied to its exact SHA-256.
 
 ```sh
 python3 -m forge adapters
@@ -46,7 +46,7 @@ python3 -m forge verify-adapter chase
 python3 -m forge replay examples/chase/proof/Chase-Cobalt-Circuit.nes examples/chase/target-replay.json
 ```
 
-Replay JSON v1 contains `rom_sha256`, `frames`, ordered `inputs` of `[frame, button]` pairs, and ordered `checks`. Each input replaces the held button. Use `null` to release it. Each checkpoint has a `frame` and `label`, plus `memory` address/byte pairs, a `nametable_sha256` over the first PPU nametable’s 960 tile bytes, or both. Checkpoints run before the input at that frame. The runner uses the bundled JSNES emulator for supported iNES cartridges without trainers and binds every run to the original ROM bytes. Browse the [example trace](examples/chase/target-replay.json) for a complete run.
+Replay JSON contains `version`, `rom_sha256`, `frames`, ordered `inputs`, and ordered `checks`. The runner accepts v1 input pairs of `[frame, button]`, where `null` releases the button. Studio exports v2 input pairs of `[frame, mask]`. The mask replaces the held buttons and can encode simultaneous presses. Bits 0–7 map to A, B, Select, Start, Up, Down, Left, and Right, in that order. Each checkpoint has a `frame` and `label`, plus `memory` address/byte pairs, a `nametable_sha256` over the first PPU nametable’s 960 tile bytes, or both. Checkpoints run before the input at that frame. The runner uses the bundled JSNES emulator for supported iNES cartridges without trainers and binds every run to the original ROM bytes. Browse the [example trace](examples/chase/target-replay.json) for a complete run.
 
 ## Enable live AI
 
@@ -123,11 +123,11 @@ A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array o
 
 ### Framework boundaries
 
-| Component | v0.4.0 scope |
+| Component | v0.4.1 scope |
 | --- | --- |
 | Builder | Original mapper 0 engine, one fixed ruleset, 16 rooms per project, 32 KiB PRG and 8 KiB CHR. The engine and art live in `forge/runtime.asm` and `forge/graphics.py`. |
 | Existing ROM support | Header and bank inspection, PRG listing and fixed-size edits, CHR tile work, and BPS/IPS import/export. Semantic changes to existing levels and enemies require a game-specific adapter. CHR-RAM games keep their tile patterns elsewhere. |
-| External game adapters | Exact cartridge identification, stage manifest editing, source-based builds and verified BPS patches for the pinned *Chase* revision. Stage selection and the comparison proof use the two shipped cartridges. |
+| External game adapters | Exact cartridge identification, stage manifest editing, source-based builds and verified BPS patches for the pinned *Chase* revision. The stage picker covers the shipped cartridges. Edited Chase builds can jump directly to Stage 6, record a clear, and export a fresh replay verified from power-on. |
 | FDS | fwNES side and directory inspection, file extraction and equal-length payload replacement. QD, disk rebuilding, file resizing, and FDS emulation are future work. |
 | Emulator | Bundled JSNES for supported iNES mappers without trainers. The included tests cover the original NROM engine in emulation. Physical hardware remains untested. |
 | Agent integration | JSON plans, annotated PRG and disk exports, and a CLI per workflow. The local HTTP studio uses these same validators and build functions. |
