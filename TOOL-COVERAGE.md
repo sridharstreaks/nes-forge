@@ -21,10 +21,10 @@ The supplied ROMhacking.net and Goondocks pages were inaccessible during researc
 | Layer | Current starting point | Remaining work |
 | --- | --- | --- |
 | Existing-game analysis | streaksnes PRG views and FCEUX CDL import | Emulator-backed traces, breakpoints, memory watches, mapper state, PPU and APU inspection, symbol and trace import. The Mesen for AI project already exposes stepping, input, debugger and coverage operations. |
-| Game-specific extensions | streaksnes room projects, exact-base byte edits, and a source adapter for Shiru's Chase | Additional game adapters with revision identification, level codecs, compression, relocation, and bank budgets. |
+| Game-specific extensions | streaksnes room projects, exact-base byte edits, and a Studio workbench for the Chase source adapter | Additional game adapters with revision identification, level codecs, compression, relocation, and bank budgets. |
 | Authoring | The streaksnes room engine, tile editor and raw CHR exchange | Scrolling engines, metatiles, nametables, attribute tables, metasprites, asset budgets and project formats for engines such as NESFab or cc65-based games. NEXXT exports raw CHR for the existing tile workflow. |
 | Audio and toolchains | Demo engine pulse effects and a small assembler | Tracker and sound-engine integration such as FamiStudio, plus general ca65/ld65 projects and linker maps. |
-| Compatibility and release | Controller-driven JSNES playback, BPS and IPS | Additional mapper tests, Mesen-backed replay, FDS runtime checks, and tests on hardware or flash cartridges. |
+| Compatibility and release | Hash-bound JSNES replays, stage-entry previews, and byte-exact BPS proof for Chase | Additional mapper tests, Mesen-backed replay, FDS runtime checks, and tests on hardware or flash cartridges. |
 
 Each game adapter should describe the base ROM hash and mapper, the locations and formats of editable data, how much space each bank can use, and the controller sequence that proves a changed level can be entered and cleared. Program ROM offsets in an analysis listing identify file bytes. Gameplay structure requires separate evidence from the game.
 

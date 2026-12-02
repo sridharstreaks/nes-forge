@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import ai, analysis_ai, build, fds, patches, prg, rom, server
+from . import adapters, ai, analysis_ai, build, fds, patches, prg, replay, rom, server
 from .adapters import chase
 from .project import ForgeError, apply_plan
 
@@ -60,6 +60,10 @@ def cli():
         'replace-fds': ('Replace a same-size file payload on a matching disk', ('disk', 'payload', 'output')),
         'make-patch': ('Create a BPS or IPS patch for a cartridge or disk', ('base', 'target', 'output')),
         'apply-patch': ('Apply a BPS or IPS patch to a cartridge or disk', ('base', 'patch', 'output')),
+        'adapters': ('List game adapters and their supported stages', ()),
+        'identify-adapter': ('Match a cartridge to an adapter by SHA-256', ('rom',)),
+        'verify-adapter': ('Verify a game adapter’s packaged patch and playthroughs', ()),
+        'replay': ('Run a controller replay and check its RAM and PPU checkpoints', ('rom', 'trace')),
         'extend-chase': ('Build Chase with an appended stage and export its BPS patch', ('output',)),
     }
     for action, (help_text, positionals) in arguments.items():
@@ -85,6 +89,7 @@ def cli():
         options.choices[action].add_argument('--sha256', required=True)
     options.choices['make-patch'].add_argument('--format', choices=['bps', 'ips'], default='bps')
     options.choices['extend-chase'].add_argument('--stage', type=Path, default=chase.STAGE)
+    options.choices['verify-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
     args = parser.parse_args()
 
     try:
@@ -135,6 +140,15 @@ def cli():
             case 'apply-patch':
                 target, _ = patches.apply(read_binary(args.base), read_binary(args.patch, 16 * 1024 * 1024))
                 args.output.write_bytes(target)
+            case 'adapters':
+                print(emit_json(adapters.catalog()), end='')
+            case 'identify-adapter':
+                print(emit_json(adapters.identify(read_binary(args.rom))), end='')
+            case 'verify-adapter':
+                print(emit_json(adapters.get(args.adapter).verify_proof()), end='')
+            case 'replay':
+                trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
+                print(emit_json(replay.run(read_binary(args.rom), trace)), end='')
             case 'extend-chase':
                 print(emit_json(chase.extend(args.output, args.stage)), end='')
     except (OSError, ValueError, RecursionError) as error:

@@ -1,0 +1,219 @@
+'use strict';
+
+const adapterState = {catalog: [], selected: null, replayROM: null, trace: null, checking: false};
+const editorControls = ['adapter-select', 'adapter-title', 'adapter-map', 'adapter-import',
+  'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build'];
+const replayControls = ['adapter-proof', 'replay-rom', 'replay-trace', 'replay-run'];
+
+function setDisabled(ids, value) {
+  for (const id of ids) $(id).disabled = value;
+}
+
+function option(value, label) {
+  const node = make('option', label);
+  node.value = value;
+  return node;
+}
+
+function stages() {
+  const {variants} = adapterState.selected;
+  const {stages: labels} = variants[$('adapter-variant').value];
+  $('adapter-start').replaceChildren(...labels.map((label, index) => option(index + 1, label)));
+}
+
+function readStage() {
+  return {title: $('adapter-title').value, map: $('adapter-map').value.trimEnd().split(/\r?\n/)};
+}
+
+function writeStage(stage) {
+  $('adapter-title').value = stage.title;
+  $('adapter-map').value = stage.map.join('\n');
+  $('adapter-downloads').hidden = true;
+}
+
+function enableEditor() {
+  setDisabled(editorControls, false);
+  $('adapter-build').disabled = !adapterState.selected.build_available;
+}
+
+function playAdapterROM(rom, snapshot = null) {
+  adapterPlayer.load(rom, snapshot);
+  if (adapterPlayer.nes && state.tab === 'adapter') {
+    adapterPlayer.node.querySelector('canvas').focus({preventScroll: true});
+  }
+}
+
+function updateReplayInputs() {
+  const {selected, replayROM, trace, checking} = adapterState;
+  const available = selected.replay_available;
+  setDisabled(replayControls, checking || !available);
+  $('replay-run').disabled = checking || !available || !replayROM || !trace;
+  $('replay-inputs').textContent = available
+    ? (replayROM?.name || 'No ROM selected') + ' · ' + (trace?.name || 'No replay selected')
+    : 'Install Node.js 18 or later to run controller replays.';
+}
+
+function selectAdapter(id) {
+  const adapter = adapterState.catalog.find(item => item.id === id);
+  adapterState.selected = adapter;
+  writeStage(adapter.manifest);
+  $('adapter-legend').textContent = adapter.legend;
+  $('adapter-build-note').textContent = adapter.build_available
+    ? 'Builds the original and extended cartridges and verifies the BPS patch.'
+    : 'Install cc65 and put cl65 on PATH to build extensions. The shipped proof is ready to play.';
+  const variants = Object.entries(adapter.variants).map(([key, variant]) => option(key,
+    (key === 'base' ? 'Original · ' : 'Extended · ') + variant.stages.length + ' stages'));
+  $('adapter-variant').replaceChildren(...variants);
+  $('adapter-variant').value = 'target';
+  stages();
+  $('adapter-start').value = String(adapter.variants.target.stages.length);
+  setDisabled(['adapter-variant', 'adapter-start', 'adapter-preview'], !adapter.replay_available);
+  $('adapter-preview-status').textContent = adapter.replay_available
+    ? 'Stage selection is available for the shipped cartridges.'
+    : 'Install Node.js 18 or later to open a shipped stage.';
+  enableEditor();
+  updateReplayInputs();
+}
+
+async function editStage(action) {
+  setDisabled(editorControls, true);
+  try {
+    return await action();
+  } finally {
+    enableEditor();
+  }
+}
+
+function showBuild(build) {
+  const title = build.report.title;
+  const name = filename(adapterState.selected.name + ' ' + title);
+  const baseName = filename(adapterState.selected.name + ' base') + '.nes';
+  const box = $('adapter-downloads');
+  box.replaceChildren(
+    actionButton('Play build', () => {
+      $('adapter-preview-status').textContent = title + ' · starts at the title screen.';
+      playAdapterROM(build.rom);
+    }),
+    actionButton('Use build for replay', () => {
+      if (!adapterState.selected.replay_available || adapterState.checking) return;
+      adapterState.replayROM = {data: build.rom, name: name + '.nes'};
+      updateReplayInputs();
+      $('replay-trace').focus();
+    }),
+    actionButton('Base ROM', () => download(baseName, build.base, true)),
+    actionButton('Extended ROM', () => download(name + '.nes', build.rom, true)),
+    actionButton('BPS patch', () => download(name + '.bps', build.patch, true)),
+    actionButton('Build receipt', () => download(name + '-build.json', build.report)),
+  );
+  box.hidden = false;
+}
+
+function replayReport(label, report) {
+  const section = make('details');
+  const summary = make('summary', label + ' · ' + report.checks.length + ' checkpoints passed');
+  const checks = make('ul');
+  for (const check of report.checks) checks.append(make('li', check.label + ' (frame ' + check.frame + ')'));
+  section.append(summary, checks);
+  return section;
+}
+
+async function checkReplay(message, run) {
+  adapterState.checking = true;
+  updateReplayInputs();
+  status('replay', message);
+  $('replay-results').replaceChildren();
+  try {
+    await run();
+  } finally {
+    adapterState.checking = false;
+    updateReplayInputs();
+  }
+}
+
+$('adapter-select').addEventListener('change', event => selectAdapter(event.target.value));
+$('adapter-variant').addEventListener('change', stages);
+$('adapter-editor').addEventListener('input', () => { $('adapter-downloads').hidden = true; });
+$('adapter-editor').addEventListener('submit', task('adapter', async event => {
+  event.preventDefault();
+  const stage = readStage();
+  await editStage(async () => {
+    await api('adapter-stage', {adapter: adapterState.selected.id, stage});
+    status('adapter', 'Stage manifest passed validation.');
+  });
+}));
+onFile('adapter-import', 'adapter', file => editStage(async () => {
+  const {stage} = await api('adapter-stage', {adapter: adapterState.selected.id, stage: await fileJSON(file)});
+  writeStage(stage);
+  status('adapter', 'Loaded ' + file.name + '.');
+}));
+click('adapter-export', task('adapter', async () => {
+  const {stage} = await api('adapter-stage', {adapter: adapterState.selected.id, stage: readStage()});
+  download(filename(stage.title) + '.json', stage);
+}));
+click('adapter-reset', () => {
+  writeStage(adapterState.selected.manifest);
+  status('adapter', 'Restored the example stage.');
+});
+click('adapter-build', task('adapter', async () => {
+  const stage = readStage();
+  await editStage(async () => {
+    $('adapter-downloads').hidden = true;
+    status('adapter', 'Building cartridges and verifying the BPS patch…');
+    const build = await api('adapter-build', {adapter: adapterState.selected.id, stage});
+    showBuild(build);
+    status('adapter', 'Built ' + stage.title + '. BPS patch verified.');
+  });
+}));
+click('adapter-preview', async () => {
+  const controls = ['adapter-preview', 'adapter-variant', 'adapter-start'];
+  setDisabled(controls, true);
+  const variant = $('adapter-variant').value;
+  const stage = Number($('adapter-start').value);
+  const label = $('adapter-start').selectedOptions[0].textContent;
+  const note = $('adapter-preview-status');
+  note.textContent = 'Replaying to ' + label + '…';
+  try {
+    const {rom, snapshot} = await api('adapter-preview', {adapter: adapterState.selected.id, variant, stage});
+    note.textContent = label + ' · entry checkpoint verified.';
+    playAdapterROM(rom, snapshot);
+  } catch (error) {
+    note.textContent = error.message;
+  } finally {
+    setDisabled(controls, false);
+  }
+});
+onFile('replay-rom', 'replay', async file => {
+  const data = await binary(file);
+  const match = await api('identify-adapter', {rom: data});
+  adapterState.replayROM = {data, name: file.name};
+  updateReplayInputs();
+  status('replay', match.adapter
+    ? 'Matched ' + match.game + ' (' + match.variant + ') by SHA-256.'
+    : 'ROM loaded. Supply a replay with the same SHA-256.');
+});
+onFile('replay-trace', 'replay', async file => {
+  adapterState.trace = {data: await fileJSON(file), name: file.name};
+  updateReplayInputs();
+  status('replay', 'Replay loaded.');
+});
+click('replay-run', task('replay', () => checkReplay('Running controller replay…', async () => {
+  const {replayROM, trace} = adapterState;
+  const report = await api('replay', {rom: replayROM.data, trace: trace.data});
+  $('replay-results').append(replayReport(replayROM.name, report));
+  status('replay', 'Replay passed at ' + report.frames.toLocaleString() + ' frames.');
+})));
+click('adapter-proof', task('replay', () => checkReplay('Verifying the base and extended playthroughs…', async () => {
+  const proof = await api('adapter-verify', {adapter: adapterState.selected.id});
+  $('replay-results').append(replayReport('Original', proof.base), replayReport('Extended', proof.target));
+  status('replay', proof.shared_checkpoints + ' original checkpoints matched through the Stage 5 clear. ' +
+    'Both endings and the BPS patch verified.');
+})));
+
+$('show-adapter').addEventListener('click', task('adapter', async () => {
+  if (adapterState.selected) return;
+  const result = await api('adapters');
+  if (adapterState.selected) return;
+  adapterState.catalog = result.adapters;
+  $('adapter-select').replaceChildren(...result.adapters.map(adapter => option(adapter.id, adapter.name)));
+  selectAdapter(result.adapters[0].id);
+}));

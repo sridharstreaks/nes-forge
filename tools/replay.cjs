@@ -7,14 +7,65 @@ const assert = require('node:assert/strict');
 const {NES, Controller} = require('../web/vendor/jsnes.js');
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
+const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const buttons = new Set(['A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
 
+function validateTrace(trace) {
+  assert.ok(trace && trace.version === 1, 'Use a version 1 replay.');
+  assert.ok(isHash(trace.rom_sha256), 'Replay needs a lowercase SHA-256 ROM hash.');
+  assert.ok(integer(trace.frames, 1, 36000), 'Replay must contain 1–36,000 frames.');
+  assert.ok(Array.isArray(trace.inputs) && Array.isArray(trace.checks) && trace.checks.length,
+    'Replay needs input events and at least one checkpoint.');
+
+  let previous = 0;
+  for (const event of trace.inputs) {
+    assert.ok(Array.isArray(event) && event.length === 2, 'Use [frame, button] for each input event.');
+    const [frame, button] = event;
+    assert.ok(integer(frame, previous, trace.frames), 'Controller events must be ordered and within the replay.');
+    assert.ok(button === null || buttons.has(button), 'Use an NES controller button or null.');
+    previous = frame;
+  }
+
+  previous = 0;
+  for (const check of trace.checks) {
+    assert.ok(check && integer(check.frame, previous, trace.frames), 'Checkpoints must be ordered and within the replay.');
+    assert.ok(typeof check.label === 'string' && check.label.trim() && check.label.length <= 160,
+      'Each checkpoint needs a label of up to 160 characters.');
+    const {memory = [], nametable_sha256: nametable} = check;
+    assert.ok(Array.isArray(memory) && (memory.length || isHash(nametable)),
+      'Each checkpoint needs RAM expectations or a PPU nametable hash.');
+    assert.ok(nametable === undefined || isHash(nametable), 'Use a lowercase SHA-256 nametable hash.');
+    for (const entry of memory) {
+      assert.ok(Array.isArray(entry) && entry.length === 2 && integer(entry[0], 0, 0xffff) &&
+        integer(entry[1], 0, 0xff), 'Use [CPU address, byte] pairs for RAM expectations.');
+    }
+    previous = check.frame;
+  }
+}
+
+function emulatorROM(rom) {
+  assert.ok(rom.length >= 16 && rom.subarray(0, 4).toString('latin1') === 'NES\x1a',
+    'Replay requires a headered NES cartridge.');
+  assert.ok(!(rom[6] & 4) && (rom[7] & 12) !== 8, 'JSNES replay requires an iNES cartridge without a trainer.');
+  assert.ok(rom[4] && 16 + rom[4] * 16384 + rom[5] * 8192 <= rom.length,
+    'The cartridge payload does not match the sizes declared in its header.');
+  // Match Studio's iNES header normalization while hashing the original bytes.
+  const legacy = (rom[7] & 12) !== 0 || rom.subarray(12, 16).some(byte => byte !== 0);
+  const highMapper = legacy ? 0 : rom[7] & 0xf0;
+  return rom.subarray(0, 7).toString('latin1') + String.fromCharCode(highMapper) +
+    '\0'.repeat(8) + rom.subarray(16).toString('latin1');
+}
+
 function replay(rom, trace, callbacks = {}) {
-  assert.equal(trace.version, 1, 'Replay version');
+  validateTrace(trace);
   const digest = sha256(rom);
-  assert.equal(digest, trace.rom_sha256, 'Replay cartridge SHA-256');
-  assert.ok(Number.isInteger(trace.frames) && trace.frames > 0, 'Replay frame count');
-  assert.ok(Array.isArray(trace.inputs) && Array.isArray(trace.checks) && trace.checks.length, 'Replay lists');
+  assert.equal(digest, trace.rom_sha256, 'Replay cartridge SHA-256 mismatch.');
+
+  const stopAt = callbacks.stopAt;
+  const frames = stopAt ?? trace.frames;
+  assert.ok(stopAt === undefined || (integer(stopAt, 1, trace.frames) &&
+    trace.checks.some(check => check.frame === stopAt)), 'Stop at a checkpoint in this replay.');
 
   const nes = new NES({
     emulateSound: Boolean(callbacks.onAudioSample),
@@ -22,13 +73,13 @@ function replay(rom, trace, callbacks = {}) {
     onFrame: callbacks.onFrame,
     onAudioSample: callbacks.onAudioSample,
   });
-  nes.loadROM(rom.toString('latin1'));
+  nes.loadROM(emulatorROM(rom));
 
   const checks = [];
   let input = 0;
   let check = 0;
   let pressed = null;
-  for (let frame = 0; frame <= trace.frames; frame++) {
+  for (let frame = 0; frame <= frames; frame++) {
     while (trace.checks[check]?.frame === frame) {
       const event = trace.checks[check++];
       for (const [address, expected] of event.memory || []) {
@@ -40,28 +91,37 @@ function replay(rom, trace, callbacks = {}) {
       }
       checks.push({frame, label: event.label});
     }
+    if (frame === stopAt) {
+      return {result: 'pass', rom_sha256: digest, frames, checks, snapshot: nes.toJSON()};
+    }
     while (trace.inputs[input]?.[0] === frame) {
       const [, button] = trace.inputs[input++];
-      assert.ok(button === null || buttons.has(button), 'Controller button');
       if (pressed) nes.buttonUp(1, Controller['BUTTON_' + pressed]);
       if (button) nes.buttonDown(1, Controller['BUTTON_' + button]);
       pressed = button;
     }
-    if (frame < trace.frames) nes.frame();
+    if (frame < frames) nes.frame();
   }
 
   assert.equal(input, trace.inputs.length, 'All controller events consumed');
   assert.equal(check, trace.checks.length, 'All checkpoints visited');
-  return {result: 'pass', rom_sha256: digest, frames: trace.frames, checks};
+  return {result: 'pass', rom_sha256: digest, frames, checks};
 }
 
 if (require.main === module) {
-  const [, , rom, trace] = process.argv;
-  if (!rom || !trace) {
-    console.error('Usage: node tools/replay.cjs GAME.nes REPLAY.json');
+  const [, , rom, trace, option, frame, ...extra] = process.argv;
+  if (!rom || !trace || (option !== undefined && (option !== '--until' || !/^\d+$/.test(frame ?? '') || extra.length))) {
+    console.error('Usage: node tools/replay.cjs GAME.nes REPLAY.json [--until FRAME]');
     process.exitCode = 2;
   } else {
-    console.log(JSON.stringify(replay(readFileSync(rom), JSON.parse(readFileSync(trace, 'utf8'))), null, 2));
+    try {
+      const callbacks = option ? {stopAt: Number(frame)} : {};
+      const result = replay(readFileSync(rom), JSON.parse(readFileSync(trace, 'utf8')), callbacks);
+      console.log(JSON.stringify(result, null, option ? undefined : 2));
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
   }
 }
 

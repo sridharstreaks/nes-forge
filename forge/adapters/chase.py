@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from .. import patches, rom
+from .. import patches, replay, rom
 from ..project import ForgeError, fields
 from . import chase_art as art
 
@@ -18,6 +18,13 @@ EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'chase'
 UPSTREAM = EXAMPLE / 'chase-upstream.zip'
 UPSTREAM_HASH = '111403aec9244bae6d1393a67b1f7a0801fc2a3280f1f24602a3809bcd56ccb7'
 STAGE = EXAMPLE / 'cobalt-circuit.json'
+PROOF = EXAMPLE / 'proof'
+BASE_NAME = 'Chase-Base.nes'
+TARGET_NAME = 'Chase-Cobalt-Circuit.nes'
+PATCH_NAME = 'Chase-Cobalt-Circuit.bps'
+VARIANTS = {'base': BASE_NAME, 'target': TARGET_NAME}
+NAME = 'Chase'
+SOURCE_REVISION = 'd3ff1c64f8240a461169549c7324ca4bc87407f6'
 PINS = ('game_level', 'game_lives', 'game_done', 'game_clear', 'items_count', 'items_collected',
         'player_all', 'player_x', 'player_y', 'player_dir', 'player_cnt', 'player_wait', 'wait', 'map')
 
@@ -140,7 +147,12 @@ def build(src, output, compiler):
     debug = output.with_suffix('.dbg')
     command = [compiler, '-g', '-C', 'nes.cfg', '-t', 'nes', '-o', str(output),
                '-Wl', f'--dbgfile,{debug}', 'game.c', 'crt0.s', 'nes.lib']
-    completed = subprocess.run(command, cwd=src, capture_output=True, text=True, check=False)
+    try:
+        completed = subprocess.run(command, cwd=src, capture_output=True, text=True, timeout=45, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise ForgeError('Chase compilation exceeded the 45-second run limit.') from error
+    except OSError as error:
+        raise ForgeError(f'Could not start the Chase compiler. {error}') from error
     if completed.returncode:
         raise ForgeError('Chase build failed. ' + (completed.stderr.strip() or completed.stdout.strip()))
     rom.inspect(output.read_bytes())
@@ -156,28 +168,100 @@ def build(src, output, compiler):
     return symbols
 
 
-def extend(output, stage=STAGE):
+def build_extension(stage):
+    manifest = validate(stage)
     compiler = shutil.which('cl65')
     if compiler is None:
         raise ForgeError('Install cc65 and put cl65 on PATH to build the Chase extension.')
-    manifest = validate(json.loads(Path(stage).read_text(encoding='utf-8')))
-    with tempfile.TemporaryDirectory(prefix='forge-chase-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='streaksnes-chase-') as temporary:
         root = Path(temporary)
         src = extract_source(root)
-        base, modified = root / 'Chase-Base.nes', root / 'Chase-Cobalt-Circuit.nes'
+        base, modified = root / BASE_NAME, root / TARGET_NAME
         base_symbols = build(src, base, compiler)
         add_stage(src, manifest)
         symbols = build(src, modified, compiler)
         original, target = base.read_bytes(), modified.read_bytes()
-        patch = patches.create(original, target)
-        if patches.apply(original, patch)[0] != target:
-            raise ForgeError('BPS verification failed.')
-        output.mkdir(parents=True, exist_ok=True)
-        (output / base.name).write_bytes(original)
-        (output / modified.name).write_bytes(target)
-        (output / 'Chase-Cobalt-Circuit.bps').write_bytes(patch)
-        receipt = {'base_sha256': hashlib.sha256(original).hexdigest(),
-                   'target_sha256': hashlib.sha256(target).hexdigest(), 'title': manifest['title'],
-                   'base_symbols': base_symbols, 'target_symbols': symbols}
-        (output / 'build.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')
+    patch = patches.create(original, target)
+    if patches.apply(original, patch)[0] != target:
+        raise ForgeError('BPS verification failed.')
+    receipt = {'base_sha256': digest(original), 'target_sha256': digest(target), 'title': manifest['title'],
+               'base_symbols': base_symbols, 'target_symbols': symbols}
+    return original, target, patch, receipt
+
+
+def extend(output, stage=STAGE):
+    manifest = json.loads(Path(stage).read_text(encoding='utf-8'))
+    original, target, patch, receipt = build_extension(manifest)
+    output.mkdir(parents=True, exist_ok=True)
+    (output / BASE_NAME).write_bytes(original)
+    (output / TARGET_NAME).write_bytes(target)
+    (output / PATCH_NAME).write_bytes(patch)
+    (output / 'build.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')
     return receipt
+
+
+def digest(binary):
+    return hashlib.sha256(binary).hexdigest()
+
+
+def proof_receipt():
+    return json.loads((PROOF / 'build.json').read_bytes())
+
+
+def proof_trace(variant):
+    return replay.parse_trace((EXAMPLE / f'{variant}-replay.json').read_bytes())
+
+
+def proof_binary(variant):
+    return (PROOF / VARIANTS[variant]).read_bytes()
+
+
+def stage_entries(trace):
+    return [check for check in trace['checks']
+            if check['label'].startswith('Stage ') and check['label'].endswith(' entered')]
+
+
+def describe():
+    return {
+        'name': NAME, 'source_revision': SOURCE_REVISION, 'mapper': 0,
+        'legend': '# wall · - border void · . floor · * gem · S player · A, B, C pursuers',
+        'manifest': json.loads(STAGE.read_bytes()),
+        'build_available': shutil.which('cl65') is not None,
+        'replay_available': shutil.which('node') is not None,
+        'variants': {variant: {
+            'filename': filename,
+            'stages': [check['label'].removesuffix(' entered') for check in stage_entries(proof_trace(variant))],
+        } for variant, filename in VARIANTS.items()},
+    }
+
+
+def preview_stage(variant, stage):
+    if not isinstance(variant, str) or variant not in VARIANTS:
+        raise ForgeError('Choose the base or extended Chase cartridge.')
+    trace = proof_trace(variant)
+    entries = stage_entries(trace)
+    if type(stage) is not int or not 1 <= stage <= len(entries):
+        raise ForgeError(f'Choose a stage from 1 to {len(entries)}.')
+    binary = proof_binary(variant)
+    return binary, replay.run(binary, trace, stop_at=entries[stage - 1]['frame'])
+
+
+def verify_proof():
+    base, target = (proof_binary(variant) for variant in VARIANTS)
+    patched, format_name = patches.apply(base, (PROOF / PATCH_NAME).read_bytes())
+    if format_name != 'bps' or patched != target:
+        raise ForgeError('The packaged BPS patch does not reproduce the extension.')
+    original_trace, extended_trace = (proof_trace(variant) for variant in VARIANTS)
+    shared = [check for check in original_trace['checks'] if check['label'].startswith('Stage ')]
+    through = shared[-1]['frame']
+    if (shared != [check for check in extended_trace['checks'] if check['frame'] <= through]
+            or [event for event in original_trace['inputs'] if event[0] < through]
+            != [event for event in extended_trace['inputs'] if event[0] < through]):
+        raise ForgeError('The Chase proof diverges before the original fifth-stage clear.')
+    return {
+        'patch_verified': True,
+        'shared_through_frame': through,
+        'shared_checkpoints': len(shared),
+        'base': replay.run(base, original_trace),
+        'target': replay.run(target, extended_trace),
+    }

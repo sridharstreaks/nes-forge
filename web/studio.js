@@ -137,7 +137,7 @@ class Playtest {
     this.ctx.clearRect(0, 0, 256, 240);
   }
 
-  load(data) {
+  load(data, snapshot = null) {
     if (!data) return;
     this.clear();
     this.rom = data;
@@ -151,6 +151,7 @@ class Playtest {
         sampleRate: this.audio?.sampleRate || 44100,
       });
       this.nes.loadROM(atob(data));
+      if (snapshot) this.nes.fromJSON(snapshot);
       this.ready(true);
       this.onState('Running');
     } catch (error) {
@@ -263,11 +264,14 @@ const projectPlayer = new Playtest('project-player', (label, error) => {
 const romPlayer = new Playtest('rom-player', (label, error) => {
   if (error) status('rom', 'Cartridge loaded. Emulator: ' + error.message, true);
 });
+const adapterPlayer = new Playtest('adapter-player', (label, error) => {
+  if (error) $('adapter-preview-status').textContent = 'Emulator: ' + error.message;
+});
+const players = {project: projectPlayer, rom: romPlayer, adapter: adapterPlayer};
 projectPlayer.visible = true;
 
 function frame(now) {
-  projectPlayer.tick(now);
-  romPlayer.tick(now);
+  for (const player of Object.values(players)) player.tick(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -278,8 +282,8 @@ function keyboard(event) {
   const key = event.key.startsWith('Arrow') || ['Enter', 'Shift'].includes(event.key) ? event.key : event.code;
   const button = bindings[key];
   if (!button) return;
-  if (state.tab === 'disk') return;
-  const player = state.tab === 'project' ? projectPlayer : romPlayer;
+  const player = players[state.tab];
+  if (!player) return;
   if (event.type === 'keyup') {
     player.press(button, key, false);
     return;
@@ -291,24 +295,25 @@ function keyboard(event) {
 }
 document.addEventListener('keydown', keyboard);
 document.addEventListener('keyup', keyboard);
-window.addEventListener('blur', () => { projectPlayer.release(); romPlayer.release(); });
+window.addEventListener('blur', () => players[state.tab]?.release());
 
 function tab(name) {
   state.tab = name;
-  for (const id of ['project', 'rom', 'disk']) {
+  for (const id of ['project', 'rom', 'disk', 'adapter']) {
     const active = name === id;
     $(id + '-workspace').hidden = !active;
     $('show-' + id).classList.toggle('active', active);
     $('show-' + id).setAttribute('aria-pressed', active);
   }
-  projectPlayer.release();
-  romPlayer.release();
-  projectPlayer.visible = name === 'project';
-  romPlayer.visible = name === 'rom';
+  for (const [id, player] of Object.entries(players)) {
+    player.release();
+    player.visible = name === id;
+  }
 }
 click('show-project', () => tab('project'));
 click('show-rom', () => tab('rom'));
 click('show-disk', () => tab('disk'));
+click('show-adapter', () => tab('adapter'));
 
 function room() { return state.project.rooms[state.selected]; }
 

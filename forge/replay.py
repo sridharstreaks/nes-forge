@@ -1,0 +1,50 @@
+"""Run version 1 controller traces with the bundled JSNES runner."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from . import rom
+from .project import ForgeError
+
+RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'replay.cjs'
+MAX_TRACE = 1024 * 1024
+
+
+def parse_trace(raw):
+    if len(raw) > MAX_TRACE:
+        raise ForgeError('Replay JSON exceeds 1 MiB.')
+    return json.loads(raw)
+
+
+def run(binary, trace, *, stop_at=None):
+    cartridge = rom.inspect(binary)
+    if cartridge.has_trainer or cartridge.format == 'NES 2.0':
+        raise ForgeError('JSNES replay requires an iNES cartridge without a trainer.')
+    if not isinstance(trace, dict) or trace.get('rom_sha256') != cartridge.sha256:
+        raise ForgeError('Replay cartridge SHA-256 mismatch.')
+    node = shutil.which('node')
+    if node is None:
+        raise ForgeError('Install Node.js 18 or later and put node on PATH to run replays.')
+    data = json.dumps(trace, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    if len(data) > MAX_TRACE:
+        raise ForgeError('Replay JSON exceeds 1 MiB.')
+    with tempfile.TemporaryDirectory(prefix='streaksnes-replay-') as directory:
+        cartridge_path = Path(directory) / 'game.nes'
+        trace_path = Path(directory) / 'replay.json'
+        cartridge_path.write_bytes(binary)
+        trace_path.write_bytes(data)
+        command = [node, str(RUNNER), str(cartridge_path), str(trace_path)]
+        if stop_at is not None:
+            command.extend(['--until', str(stop_at)])
+        try:
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+        except subprocess.TimeoutExpired as error:
+            raise ForgeError('Replay exceeded the 45-second run limit.') from error
+        except OSError as error:
+            raise ForgeError(f'Could not start the replay runner. {error}') from error
+    if completed.returncode:
+        raise ForgeError('Replay failed. ' + completed.stderr.strip()[:800])
+    return json.loads(completed.stdout)

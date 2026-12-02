@@ -9,6 +9,7 @@
   <script defer src="/vendor/jsnes.js"></script>
   <script defer src="/studio.js"></script>
   <script defer src="/workbenches.js"></script>
+  <script defer src="/adapters.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +18,7 @@
       <button class="nav-button active" id="show-project" aria-pressed="true">Project</button>
       <button class="nav-button" id="show-rom" aria-pressed="false">ROM Lab</button>
       <button class="nav-button" id="show-disk" aria-pressed="false">Disk Lab</button>
+      <button class="nav-button" id="show-adapter" aria-pressed="false">Adapters</button>
     </nav>
     <span class="ai-badge" id="provider">Checking AI</span>
   </header>
@@ -262,6 +264,63 @@
           </div>
         </div>
       </section>
+    </div>
+    <div id="adapter-workspace" hidden>
+      <section class="hero">
+        <div><h1>Game adapters</h1><p class="subhead">Edit a supported game, play a stage, or check a recorded run.</p></div>
+        <div class="actions"><label for="adapter-select">Game</label><select id="adapter-select" disabled></select></div>
+      </section>
+      <p id="adapter-status" class="status" role="status"></p>
+      <div class="workbench">
+        <div class="workspace-main">
+          <section class="panel" aria-labelledby="adapter-stage-heading">
+            <div class="panel-heading"><h2 id="adapter-stage-heading">Stage editor</h2></div>
+            <form id="adapter-editor" class="bench-body adapter-form">
+              <label for="adapter-title">Stage title</label>
+              <input type="text" id="adapter-title" maxlength="24" required disabled>
+              <label for="adapter-map">Stage map</label>
+              <textarea id="adapter-map" class="adapter-map" rows="13" cols="18" maxlength="300" spellcheck="false"
+                        aria-describedby="adapter-legend" required disabled></textarea>
+              <p id="adapter-legend" class="bench-note"></p>
+              <div class="actions">
+                <label class="button file-button">Import JSON<input type="file" id="adapter-import" accept=".json" disabled></label>
+                <button type="button" id="adapter-export" disabled>Export JSON</button>
+                <button type="button" id="adapter-reset" disabled>Reset to example</button>
+                <button type="submit" id="adapter-validate" disabled>Validate</button>
+                <button type="button" class="primary" id="adapter-build" disabled>Build extension</button>
+              </div>
+              <p id="adapter-build-note" class="bench-note"></p>
+              <div id="adapter-downloads" class="actions" hidden></div>
+            </form>
+          </section>
+          <section class="panel" aria-labelledby="replay-heading">
+            <div class="panel-heading"><h2 id="replay-heading">Replay verification</h2></div>
+            <div class="bench-body adapter-form">
+              <div class="actions">
+                <button type="button" class="primary" id="adapter-proof" disabled>Verify shipped proof</button>
+                <label class="button file-button">Open ROM<input type="file" id="replay-rom" accept=".nes" disabled></label>
+                <label class="button file-button">Open replay<input type="file" id="replay-trace" accept=".json" disabled></label>
+                <button type="button" id="replay-run" disabled>Run replay</button>
+              </div>
+              <p id="replay-inputs" class="bench-note"></p>
+              <p id="replay-status" class="status" role="status"></p>
+              <div id="replay-results"></div>
+            </div>
+          </section>
+        </div>
+        <aside class="panel preview" aria-labelledby="adapter-preview-heading">
+          <div class="panel-heading"><h2 id="adapter-preview-heading">Stage preview</h2></div>
+          <div class="bench-body adapter-form">
+            <div class="bench-fields">
+              <label>Cartridge<select id="adapter-variant" disabled></select></label>
+              <label>Start stage<select id="adapter-start" disabled></select></label>
+            </div>
+            <div class="actions"><button type="button" id="adapter-preview" class="primary" disabled>Play stage</button></div>
+            <p class="bench-note" id="adapter-preview-status" role="status">Stage selection is available for the shipped cartridges.</p>
+          </div>
+          <div id="adapter-player" class="player-slot"></div>
+        </aside>
+      </div>
     </div>
   </main>
 

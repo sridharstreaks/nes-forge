@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import webbrowser
 
-from . import ai, analysis_ai, bps, build, fds, ips, patches, prg, rom
+from . import adapters, ai, analysis_ai, bps, build, fds, ips, patches, prg, replay, rom
 from .project import ForgeError, apply_plan
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +18,7 @@ ASSETS = {
     '/studio.css': ('studio.css', 'text/css; charset=utf-8'),
     '/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/workbenches.js': ('workbenches.js', 'text/javascript; charset=utf-8'),
+    '/adapters.js': ('adapters.js', 'text/javascript; charset=utf-8'),
     '/vendor/jsnes.js': ('vendor/jsnes.js', 'text/javascript; charset=utf-8'),
 }
 POST_LIMIT = 26 * 1024 * 1024
@@ -101,6 +102,22 @@ def handle(path, data):
         binary = decode(data['disk'])
         updated = fds.replace(binary, data['side'], data['index'], decode(data['file']), data['source_sha256'])
         return binary_edit_result(binary, updated, 'disk')
+    if path == '/api/identify-adapter':
+        return adapters.identify(decode(data['rom']))
+    if path == '/api/adapter-stage':
+        return {'stage': adapters.get(data['adapter']).validate(data['stage'])}
+    if path == '/api/adapter-build':
+        adapter = adapters.get(data['adapter'])
+        base, target, patch, report = adapter.build_extension(data['stage'])
+        return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report}
+    if path == '/api/adapter-preview':
+        adapter = adapters.get(data['adapter'])
+        binary, result = adapter.preview_stage(data['variant'], data['stage'])
+        return {'rom': encode(binary), **result}
+    if path == '/api/adapter-verify':
+        return adapters.get(data['adapter']).verify_proof()
+    if path == '/api/replay':
+        return replay.run(decode(data['rom']), data['trace'])
     raise LookupError
 
 
@@ -136,6 +153,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                         'ai': bool(os.getenv('OPENAI_API_KEY') and ai.configured_model())})
         elif self.path == '/api/demo-fds':
             self.reply({'disk': encode((SAMPLE / 'cartridges' / 'forge-data-demo.fds').read_bytes())})
+        elif self.path == '/api/adapters':
+            self.reply({'adapters': adapters.catalog()})
         elif self.path in ASSETS:
             filename, mime = ASSETS[self.path]
             self.send_body(200, (ROOT / 'web' / filename).read_bytes(), mime)
