@@ -1,0 +1,233 @@
+"""6502 program inspection and guarded edits for headered cartridges."""
+
+from collections import deque
+from dataclasses import asdict, dataclass
+import re
+
+from .project import ForgeError, fields
+from .rom import inspect
+
+# Rows are indexed by the high nybble of each opcode. A dash marks an
+# undocumented opcode. Treat it as a raw byte and stop a static walk there.
+TABLE = """
+BRK.i ORA.ix - - - ORA.z ASL.z - PHP.i ORA.n ASL.c - - ORA.a ASL.a -
+BPL.r ORA.iy - - - ORA.zx ASL.zx - CLC.i ORA.ay - - - ORA.ax ASL.ax -
+JSR.a AND.ix - - BIT.z AND.z ROL.z - PLP.i AND.n ROL.c - BIT.a AND.a ROL.a -
+BMI.r AND.iy - - - AND.zx ROL.zx - SEC.i AND.ay - - - AND.ax ROL.ax -
+RTI.i EOR.ix - - - EOR.z LSR.z - PHA.i EOR.n LSR.c - JMP.a EOR.a LSR.a -
+BVC.r EOR.iy - - - EOR.zx LSR.zx - CLI.i EOR.ay - - - EOR.ax LSR.ax -
+RTS.i ADC.ix - - - ADC.z ROR.z - PLA.i ADC.n ROR.c - JMP.ind ADC.a ROR.a -
+BVS.r ADC.iy - - - ADC.zx ROR.zx - SEI.i ADC.ay - - - ADC.ax ROR.ax -
+- STA.ix - - STY.z STA.z STX.z - DEY.i - TXA.i - STY.a STA.a STX.a -
+BCC.r STA.iy - - STY.zx STA.zx STX.zy - TYA.i STA.ay TXS.i - - STA.ax - -
+LDY.n LDA.ix LDX.n - LDY.z LDA.z LDX.z - TAY.i LDA.n TAX.i - LDY.a LDA.a LDX.a -
+BCS.r LDA.iy - - LDY.zx LDA.zx LDX.zy - CLV.i LDA.ay TSX.i - LDY.ax LDA.ax LDX.ay -
+CPY.n CMP.ix - - CPY.z CMP.z DEC.z - INY.i CMP.n DEX.i - CPY.a CMP.a DEC.a -
+BNE.r CMP.iy - - - CMP.zx DEC.zx - CLD.i CMP.ay - - - CMP.ax DEC.ax -
+CPX.n SBC.ix - - CPX.z SBC.z INC.z - INX.i SBC.n NOP.i - CPX.a SBC.a INC.a -
+BEQ.r SBC.iy - - - SBC.zx INC.zx - SED.i SBC.ay - - - SBC.ax INC.ax -
+"""
+OPCODES = tuple(token.split('.') if token != '-' else None for token in TABLE.split())
+WIDTH = {'i': 1, 'c': 1, 'n': 2, 'r': 2, 'z': 2, 'zx': 2, 'zy': 2, 'ix': 2,
+         'iy': 2, 'a': 3, 'ax': 3, 'ay': 3, 'ind': 3}
+OPERAND = {'i': '', 'c': 'A', 'n': '#${:02X}', 'z': '${:02X}', 'zx': '${:02X},X',
+           'zy': '${:02X},Y', 'ix': '(${:02X},X)', 'iy': '(${:02X}),Y', 'a': '${:04X}',
+           'ax': '${:04X},X', 'ay': '${:04X},Y', 'ind': '(${:04X})'}
+VECTORS = ('NMI', 'RESET', 'IRQ/BRK')
+BANK_SIZE = 0x4000
+REGISTERS = {0x2000: 'PPUCTRL', 0x2001: 'PPUMASK', 0x2002: 'PPUSTATUS', 0x2003: 'OAMADDR',
+             0x2004: 'OAMDATA', 0x2005: 'PPUSCROLL', 0x2006: 'PPUADDR', 0x2007: 'PPUDATA',
+             0x4014: 'OAMDMA', 0x4015: 'APUSTATUS', 0x4016: 'CONTROLLER 1',
+             0x4017: 'CONTROLLER 2 / APU FRAME COUNTER'}
+
+
+@dataclass(frozen=True)
+class Instruction:
+    prg_offset: int
+    file_offset: int
+    cpu_address: int | None
+    bytes: str
+    mnemonic: str
+    operand: str
+    target: int | None
+    evidence: str
+    note: str
+    size: int
+
+
+def layout(cart):
+    if cart.mapper == 0 and cart.prg_bytes in (BANK_SIZE, 2 * BANK_SIZE):
+        return 'NROM'
+    if cart.mapper == 2 and cart.prg_bytes >= 2 * BANK_SIZE and cart.prg_bytes % BANK_SIZE == 0:
+        return 'UxROM'
+    return 'File offsets'
+
+
+def cpu_address(cart, offset):
+    strategy = layout(cart)
+    if strategy == 'NROM':
+        return 0x8000 + offset
+    if strategy == 'UxROM':
+        base = 0xC000 if offset >= cart.prg_bytes - BANK_SIZE else 0x8000
+        return base + offset % BANK_SIZE
+    return None
+
+
+def vector_info(cart, payload):
+    if layout(cart) == 'File offsets':
+        return []
+    result = []
+    for index, name in enumerate(VECTORS):
+        at = len(payload) - 6 + index * 2
+        value = int.from_bytes(payload[at:at + 2], 'little')
+        # Mapper 2 reset state is not assumed. Resolve the fixed bank only.
+        offset = None
+        if layout(cart) == 'NROM' and value >= 0x8000:
+            offset = (value - 0x8000) % cart.prg_bytes
+        elif layout(cart) == 'UxROM' and value >= 0xC000:
+            offset = cart.prg_bytes - BANK_SIZE + value - 0xC000
+        result.append({'name': name, 'cpu_address': value, 'prg_offset': offset})
+    return result
+
+
+def decode(payload, start, at, pc, evidence, available, raw=False):
+    op = OPCODES[payload[at]]
+    if raw or op is None or WIDTH[op[1]] > available:
+        note = '' if raw else 'Undocumented opcode' if op is None else 'Instruction crosses the selected span'
+        return Instruction(at, start + at, pc, payload[at:at+1].hex(' ').upper(), '.byte',
+                           '$%02X' % payload[at], None, evidence, note, 1)
+    mnemonic, mode = op
+    size = WIDTH[mode]
+    data = payload[at:at + size]
+    value = int.from_bytes(data[1:], 'little')
+    target = None
+    note = ''
+    if mode == 'r':
+        displacement = int.from_bytes(data[1:], 'little', signed=True)
+        target = (pc + 2 + displacement) & 0xFFFF if pc is not None else None
+        operand = f'${target:04X}' if target is not None else f'{displacement:+d} from next instruction'
+    else:
+        operand = OPERAND[mode].format(value)
+        if mnemonic in ('JMP', 'JSR') and mode == 'a':
+            target = value
+        if mnemonic == 'JMP' and mode == 'ind':
+            note = 'Indirect target requires runtime evidence'
+        elif mode == 'a' and value in REGISTERS:
+            note = REGISTERS[value]
+    return Instruction(at, start + at, pc, data.hex(' ').upper(), mnemonic, operand, target, evidence, note, size)
+
+
+def prg_bytes(data, cart):
+    return data[cart.prg_offset:cart.prg_offset + cart.prg_bytes]
+
+
+def coverage(log, cart):
+    if log is None:
+        return None
+    if len(log) not in (cart.prg_bytes, cart.prg_bytes + cart.chr_bytes):
+        raise ForgeError('Expected a raw FCEUX CDL with exactly PRG bytes or PRG + CHR bytes for this cartridge.')
+    return log[:cart.prg_bytes]
+
+
+def disassemble(data, offset=0, count=42, origin=None, cdl=None):
+    cart = inspect(data)
+    if type(offset) is not int or not 0 <= offset < cart.prg_bytes:
+        raise ForgeError('The start must be a valid PRG-relative offset.')
+    if type(count) is not int or not 1 <= count <= 256:
+        raise ForgeError('Request 1–256 disassembly rows.')
+    if origin is not None and (type(origin) is not int or not 0 <= origin <= 0xFFFF):
+        raise ForgeError('CPU origin must be between $0000 and $FFFF.')
+    payload = prg_bytes(data, cart)
+    log = coverage(cdl, cart)
+    rows = []
+    at = offset
+    for _ in range(count):
+        if at >= len(payload):
+            break
+        pc = cpu_address(cart, at) if origin is None else (origin + at - offset) & 0xFFFF
+        available = len(payload) - at
+        if origin is None and layout(cart) == 'UxROM':
+            available = min(available, BANK_SIZE - at % BANK_SIZE)
+        evidence, raw = 'Linear guess', False
+        if log is not None:
+            flag = log[at]
+            code, datum = flag & 1, flag & 2
+            evidence = 'Logged code + data' if code and datum else 'Logged code' if code else 'Logged data' if datum else 'Unlogged'
+            raw = not code
+        insn = decode(payload, cart.prg_offset, at, pc, evidence, available, raw)
+        rows.append(asdict(insn))
+        at += insn.size
+    return {'source_sha256': cart.sha256, 'mapper': cart.mapper, 'mapping': layout(cart),
+            'vectors': vector_info(cart, payload), 'offset': offset, 'next_offset': at if at < len(payload) else None,
+            'instructions': rows, 'cdl': log is not None}
+
+
+def trace(data, count=512):
+    cart = inspect(data)
+    if layout(cart) != 'NROM':
+        raise ForgeError('Vector tracing requires fixed NROM mapping. Use the linear view for this mapper.')
+    if type(count) is not int or not 1 <= count <= 4096:
+        raise ForgeError('Request 1–4096 traced instructions.')
+    payload = prg_bytes(data, cart)
+    vectors = vector_info(cart, payload)
+    pending = deque(v['cpu_address'] for v in vectors)
+    visited, rows, unresolved = set(), [], {}
+    while pending and len(rows) < count:
+        pc = pending.popleft()
+        if pc in visited:
+            continue
+        visited.add(pc)
+        if pc < 0x8000:
+            unresolved[pc] = 'Address is outside mapped PRG-ROM'
+            continue
+        offset = (pc - 0x8000) % len(payload)
+        insn = decode(payload, cart.prg_offset, offset, pc, 'Static path from vector', len(payload) - offset)
+        rows.append(asdict(insn))
+        if insn.mnemonic == '.byte' or (insn.mnemonic == 'JMP' and insn.target is None):
+            unresolved[pc] = insn.note
+            continue
+        if insn.target is not None:
+            pending.append(insn.target)
+        if insn.mnemonic not in ('JMP', 'BRK', 'RTS', 'RTI'):
+            pending.append((pc + insn.size) & 0xFFFF)
+    return {'source_sha256': cart.sha256, 'mapper': cart.mapper, 'mapping': 'NROM',
+            'vectors': vectors, 'instructions': sorted(rows, key=lambda row: row['cpu_address']),
+            'unresolved': unresolved, 'truncated': any(pc not in visited for pc in pending)}
+
+
+def hex_bytes(value):
+    if not isinstance(value, str) or len(value) > 2048 or not re.fullmatch(r'[0-9a-fA-F\s]+', value):
+        raise ForgeError('Expected hexadecimal bytes, such as A9 07.')
+    result = bytes.fromhex(value)
+    if not 1 <= len(result) <= 256:
+        raise ForgeError('One edit must contain 1–256 bytes.')
+    return result
+
+
+def edit(data, plan):
+    cart = inspect(data)
+    fields(plan, 'source_sha256 edits', 'PRG plan')
+    if plan['source_sha256'] != cart.sha256:
+        raise ForgeError('PRG edit is for a different base ROM (SHA-256 mismatch).')
+    if not isinstance(plan['edits'], list) or not 1 <= len(plan['edits']) <= 128:
+        raise ForgeError('Submit 1–128 PRG edits.')
+    updated = bytearray(data)
+    touched = set()
+    for change in plan['edits']:
+        fields(change, 'offset before after', 'PRG edit')
+        offset = change['offset']
+        before, after = (hex_bytes(change[key]) for key in ('before', 'after'))
+        if type(offset) is not int or offset < 0 or offset + len(before) > cart.prg_bytes:
+            raise ForgeError('PRG edit is outside the program region.')
+        if len(before) != len(after):
+            raise ForgeError('PRG edits must preserve byte length.')
+        interval = range(offset, offset + len(before))
+        if touched.intersection(interval):
+            raise ForgeError('PRG edits overlap.')
+        touched.update(interval)
+        start = cart.prg_offset + offset
+        end = start + len(before)
+        if data[start:end] != before:
+            raise ForgeError(f'Original bytes differ at PRG offset ${offset:06X}.')
+        updated[start:end] = after
+    return bytes(updated)

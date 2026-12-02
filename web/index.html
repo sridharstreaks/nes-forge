@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171822">
+  <title>Nes Forge Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/vendor/jsnes.js"></script>
+  <script defer src="/studio.js"></script>
+  <script defer src="/workbenches.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="branding"><span class="mark" aria-hidden="true">N</span><span>Nes Forge <span class="studio-label">Studio</span></span></div>
+    <nav aria-label="Workspace">
+      <button class="nav-button active" id="show-project" aria-pressed="true">Project</button>
+      <button class="nav-button" id="show-rom" aria-pressed="false">ROM Lab</button>
+      <button class="nav-button" id="show-disk" aria-pressed="false">Disk Lab</button>
+    </nav>
+    <span class="ai-badge" id="provider">Checking AI</span>
+  </header>
+
+  <main>
+    <div id="project-workspace">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">PROJECT WORKSPACE</p>
+          <h1 id="project-heading">Signal Below</h1>
+          <p class="subhead" id="project-meta">Loading project…</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="new-project">New project</button>
+          <label class="button file-button">Open project or ROM<input type="file" id="open-project" accept=".json,.nes"></label>
+          <button type="button" class="primary" id="build">Build &amp; play</button>
+        </div>
+      </section>
+      <p class="status" id="project-status" role="status"></p>
+      <div class="workbench">
+        <div class="workspace-main">
+          <section class="panel" aria-labelledby="editor-title">
+            <div class="panel-heading">
+              <div><p class="eyebrow">LEVEL DESIGN</p><h2 id="editor-title">Room editor</h2></div>
+              <button type="button" id="add-room">+ Room</button>
+            </div>
+            <div class="editor-body">
+              <div id="room-list" class="room-list" aria-label="Rooms"></div>
+              <div id="room-edit">
+                <div class="fields">
+                  <label>Room name<input id="room-name" type="text" maxlength="20"></label>
+                  <label>Theme<select id="theme"><option value="tidal">Tidal</option><option value="foundry">Foundry</option><option value="canopy">Canopy</option><option value="lunar">Lunar</option></select></label>
+                </div>
+                <div id="map" class="map" aria-label="Room tiles"></div>
+                <div id="brushes" class="brushes" aria-label="Tile brushes"></div>
+              </div>
+            </div>
+            <div class="panel-footer">
+              <label>Game title<input id="game-title" type="text" maxlength="22"></label>
+              <div class="actions">
+                <button type="button" id="download-project">Source JSON</button>
+                <button type="button" id="download-rom" disabled>ROM</button>
+                <button type="button" id="download-patch" disabled>BPS</button>
+              </div>
+            </div>
+          </section>
+          <section class="panel ai-panel" aria-labelledby="ai-title">
+            <div class="panel-heading">
+              <div><p class="eyebrow">GENERATIVE DESIGN</p><h2 id="ai-title">AI workshop</h2></div>
+              <button type="button" id="example-plan">Try an extension</button>
+            </div>
+            <form id="prompt-form" class="prompt-form">
+              <label for="brief">Describe a change</label>
+              <textarea id="brief" rows="3" maxlength="3000" placeholder="Add a lunar relay room with a split path, three cores, and a narrow exit corridor."></textarea>
+              <div class="actions">
+                <button type="submit" class="primary" id="propose" disabled>Generate plan</button>
+                <label class="button file-button">Import plan<input type="file" id="open-plan" accept=".json"></label>
+              </div>
+            </form>
+            <section id="review" class="review" hidden aria-label="Review proposed changes"></section>
+          </section>
+        </div>
+        <aside class="panel preview" aria-labelledby="preview-title">
+          <div class="panel-heading">
+            <div><p class="eyebrow">CARTRIDGE PREVIEW</p><h2 id="preview-title">Playtest</h2></div>
+            <span class="pill" id="play-state">Waiting</span>
+          </div>
+          <div id="project-player" class="player-slot"></div>
+          <div class="panel-footer preview-footer"><span id="project-cart">Mapper 0 • NES</span><span>JSNES</span></div>
+        </aside>
+      </div>
+    </div>
+
+    <div id="rom-workspace" hidden>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">CARTRIDGE WORKSPACE</p>
+          <h1>ROM Lab</h1>
+          <p class="subhead" id="rom-name">Inspect code and graphics, test an edit, and export a patch.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="use-built-rom" disabled>Use current build</button>
+          <label class="button file-button primary">Open .nes ROM<input type="file" id="open-rom" accept=".nes"></label>
+        </div>
+      </section>
+      <p id="rom-status" class="status" role="status"></p>
+      <div class="workbench">
+        <div class="workspace-main">
+          <section class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">HEADER &amp; BANKS</p><h2>Cartridge</h2></div>
+              <div class="actions">
+                <label class="button file-button">Apply patch<input type="file" id="apply-bps" accept=".bps,.ips" disabled></label>
+                <button type="button" id="export-current-rom" disabled>Download ROM</button>
+              </div>
+            </div>
+            <div class="cart-detail" id="cart-info"><p>Open an iNES or NES 2.0 cartridge to see its mapper and banks.</p></div>
+          </section>
+          <section class="panel" id="prg-panel" hidden aria-labelledby="prg-title">
+            <div class="panel-heading">
+              <div><p class="eyebrow">6502 WORKBENCH</p><h2 id="prg-title">Program ROM</h2></div>
+              <label class="button file-button">Import FCEUX CDL<input type="file" id="open-cdl" accept=".cdl"></label>
+            </div>
+            <div class="bench-body">
+              <form class="bench-fields" id="prg-controls">
+                <label>PRG offset (hex)<input id="prg-offset" inputmode="text" value="0000" required></label>
+                <label>CPU origin (optional)<input id="prg-origin" placeholder="Auto"></label>
+                <button type="submit">Disassemble</button>
+              </form>
+              <div class="actions bench-actions">
+                <button type="button" id="walk-prg">Trace vectors</button>
+                <button type="button" id="next-prg" disabled>Next rows</button>
+                <button type="button" id="clear-cdl" hidden>Remove CDL</button>
+                <button type="button" id="export-prg" disabled>Analysis JSON</button>
+              </div>
+              <p id="prg-status" class="bench-note" role="status"></p>
+              <div id="prg-vectors" class="actions"></div>
+              <div class="table-scroll listing">
+                <table aria-label="6502 disassembly">
+                  <thead><tr><th scope="col">PRG</th><th scope="col">CPU</th><th scope="col">Bytes</th><th scope="col">Instruction</th><th scope="col">Evidence</th></tr></thead>
+                  <tbody id="prg-rows"></tbody>
+                </table>
+              </div>
+            </div>
+            <details id="prg-edit-panel">
+              <summary>Byte edits and patch export</summary>
+              <div class="bench-body">
+                <form class="bench-fields" id="prg-edit-form">
+                  <label>PRG offset (hex)<input id="edit-offset" required maxlength="8"></label>
+                  <label>Expected bytes<input id="edit-before" placeholder="A9 07" required maxlength="768"></label>
+                  <label>Replacement bytes<input id="edit-after" placeholder="A9 04" required maxlength="768"></label>
+                  <button type="submit">Stage edit</button>
+                </form>
+                <div class="actions bench-actions">
+                  <label class="button file-button">Import edit plan<input type="file" id="import-prg-plan" accept=".json"></label>
+                  <button type="button" id="save-prg-plan" disabled>Save edit plan</button>
+                  <button type="button" id="clear-prg-edits" disabled>Clear edits</button>
+                </div>
+                <p id="prg-edit-summary" class="bench-note" role="status">Select a PRG offset in the listing to fill the edit form.</p>
+                <div id="prg-exports" class="actions" hidden></div>
+              </div>
+            </details>
+            <details>
+              <summary>AI code analysis</summary>
+              <form id="prg-ai" class="prompt-form">
+                <label>Question about the listing<input id="prg-brief" maxlength="3000" placeholder="What hardware does the reset routine initialize?" required></label>
+                <div class="actions"><button type="submit" id="explain-prg" disabled>Explain listing</button></div>
+              </form>
+              <div id="prg-explanation" class="review" hidden></div>
+            </details>
+          </section>
+          <section class="panel" id="tile-panel" hidden>
+            <div class="panel-heading"><div><p class="eyebrow">PATTERN TABLES</p><h2>CHR tile editor</h2></div>
+              <div class="actions"><button id="prev-page" type="button" aria-label="Previous tile page">←</button><span class="pill" id="page-label"></span><button id="next-page" type="button" aria-label="Next tile page">→</button></div>
+            </div>
+            <div class="tile-workbench">
+              <div id="tile-list" class="tile-list" aria-label="Tiles"></div>
+              <div>
+                <p class="eyebrow" id="tile-label">TILE</p>
+                <div id="pixels" class="pixels" aria-label="Tile pixels"></div>
+                <div id="ink" class="actions ink" aria-label="Pixel colors"></div>
+              </div>
+            </div>
+            <details>
+              <summary>Raw CHR and RGB palette</summary>
+              <div class="bench-body">
+                <div class="actions">
+                  <button type="button" id="export-chr">Export tile page</button>
+                  <label class="button file-button">Import .chr<input type="file" id="open-chr" accept=".chr"></label>
+                  <label class="button file-button">Load .pal<input type="file" id="open-pal" accept=".pal"></label>
+                  <button type="button" id="clear-pal" hidden>Reset RGB preview</button>
+                </div>
+                <form class="bench-fields bench-actions" id="palette-form" hidden>
+                  <label>NES color indices (hex)<input id="palette-slots" value="0F 01 21 30" required></label>
+                  <button type="submit">Update colors</button>
+                </form>
+                <p class="bench-note" id="chr-note">CHR imports begin at the selected tile. RGB palettes affect the tile preview.</p>
+                <div id="chr-exports" class="actions" hidden></div>
+              </div>
+            </details>
+            <form id="tile-prompt" class="prompt-form">
+              <label for="tile-brief">Redesign selected tile with AI</label>
+              <div class="tile-brief-row">
+                <input id="tile-brief" maxlength="3000" placeholder="Give this tile a cracked metal edge.">
+                <button type="submit" id="propose-tile" disabled>Generate tile</button>
+              </div>
+            </form>
+            <section id="tile-review" class="review" hidden aria-label="Review proposed tile"></section>
+            <div class="panel-footer">
+              <span id="edit-count">0 edited tiles</span>
+              <div class="actions">
+                <button id="discard-tiles" type="button" disabled>Discard edits</button>
+                <button id="preview-tiles" type="button" disabled>Preview edits</button>
+                <button id="export-tiles" type="button" class="primary" disabled>Export BPS</button>
+                <button id="export-tiles-ips" type="button" disabled>Export IPS</button>
+                <button id="export-tile-rom" type="button" disabled>Export ROM</button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <aside class="panel preview" aria-labelledby="rom-preview-title">
+          <div class="panel-heading"><div><p class="eyebrow">CARTRIDGE PREVIEW</p><h2 id="rom-preview-title">Playtest</h2></div></div>
+          <div id="rom-player" class="player-slot"></div>
+          <div class="panel-footer preview-footer"><span>Emulator support varies by mapper</span><span>JSNES</span></div>
+        </aside>
+      </div>
+    </div>
+    <div id="disk-workspace" hidden>
+      <section class="hero">
+        <div><p class="eyebrow">FAMICOM DISK SYSTEM</p><h1>Disk Lab</h1><p class="subhead" id="disk-name">Inspect fwNES sides and edit file payloads.</p></div>
+        <div class="actions">
+          <button type="button" id="example-disk">Open sample disk</button>
+          <label class="button file-button primary">Open .fds image<input type="file" id="open-disk" accept=".fds"></label>
+        </div>
+      </section>
+      <p class="status" id="disk-status" role="status"></p>
+      <section class="panel" aria-labelledby="disk-title">
+        <div class="panel-heading">
+          <div><p class="eyebrow">DISK DIRECTORY</p><h2 id="disk-title">Sides and files</h2></div>
+          <div class="actions">
+            <label class="button file-button">Apply patch<input type="file" id="disk-patch" accept=".bps,.ips" disabled></label>
+            <button type="button" id="download-disk" disabled>Download image</button>
+          </div>
+        </div>
+        <div class="bench-body" id="disk-empty"><p class="bench-note">Open an image or the included two-sided sample to browse its files.</p></div>
+        <div class="bench-body" id="disk-contents" hidden>
+          <div class="bench-fields">
+            <label>Disk side<select id="disk-side"></select></label>
+            <label>File<select id="disk-file"></select></label>
+          </div>
+          <p id="disk-metadata" class="bench-note"></p>
+          <div class="actions">
+            <button type="button" id="extract-disk-file" disabled>Extract file</button>
+            <label class="button file-button">Replace same-size file<input type="file" id="replace-disk-file" disabled></label>
+            <button type="button" id="export-disk-info">Directory JSON</button>
+          </div>
+          <p id="disk-change" class="bench-note" role="status"></p>
+          <div id="disk-exports" class="actions" hidden></div>
+          <div class="table-scroll disk-list">
+            <table aria-label="Famicom Disk System files">
+              <thead><tr><th scope="col">Index</th><th scope="col">Name</th><th scope="col">ID</th><th scope="col">Type</th><th scope="col">Load address</th><th scope="col">Size</th><th scope="col">Image offset</th><th scope="col">Directory</th></tr></thead>
+              <tbody id="disk-files"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <template id="game-player">
+    <div class="player">
+      <div class="screen"><canvas width="256" height="240" tabindex="0" aria-label="NES video"></canvas></div>
+      <div class="player-tools"><button type="button" data-control="pause">Pause</button><button type="button" data-control="reset">Reset</button><button type="button" data-control="sound">Sound off</button></div>
+      <div class="controller">
+        <div class="dpad" aria-label="Directional pad">
+          <button type="button" data-pad="UP" aria-label="Up">▲</button><button type="button" data-pad="LEFT" aria-label="Left">◂</button><button type="button" data-pad="RIGHT" aria-label="Right">▸</button><button type="button" data-pad="DOWN" aria-label="Down">▼</button>
+        </div>
+        <div class="center-pad"><button type="button" data-pad="SELECT">Select</button><button type="button" data-pad="START">Start</button></div>
+        <div class="face-pad"><button type="button" data-pad="B">B</button><button type="button" data-pad="A">A</button></div>
+      </div>
+      <p class="keyboard">Arrows to move · Enter to start · Z/X for B/A</p>
+    </div>
+  </template>
+</body>
+</html>

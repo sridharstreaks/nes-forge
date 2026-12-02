@@ -1,0 +1,387 @@
+'use strict';
+
+const codeBench = {listing: null, input: null, cdl: null, plan: null};
+const diskBench = {data: null, name: '', image: null};
+const hex = (n, width = 4) => n === null ? '—' : '$' + n.toString(16).toUpperCase().padStart(width, '0');
+const stem = name => filename(name.replace(/\.[^.]+$/, ''));
+
+function parseHex(value, label) {
+  const clean = value.trim().replace(/^(\$|0x)/i, '');
+  if (!/^[0-9a-f]{1,6}$/i.test(clean)) throw new Error(label + ' must be hexadecimal.');
+  return parseInt(clean, 16);
+}
+
+function note(id, message, error = false) {
+  const node = $(id);
+  node.textContent = message;
+  node.classList.toggle('bench-error', error);
+}
+
+function benchTask(id, callback) {
+  return async (...args) => {
+    try {
+      await callback(...args);
+    } catch (error) {
+      note(id, error.message || String(error), true);
+    }
+  };
+}
+
+function benchFile(id, noteId, callback) {
+  $(id).addEventListener('change', benchTask(noteId, async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (file) await callback(file);
+  }));
+}
+
+function actionButton(text, action) {
+  const button = make('button', text);
+  button.type = 'button';
+  button.addEventListener('click', action);
+  return button;
+}
+
+function editExports(id, result, name, kind, preview) {
+  const pane = $(id);
+  if (!result) {
+    pane.hidden = true;
+    pane.replaceChildren();
+    return;
+  }
+  const options = [
+    actionButton('Export BPS', () => download(name + '.bps', result.patch, true)),
+    actionButton('Export IPS', () => download(name + '.ips', result.ips, true)),
+    actionButton(kind === 'rom' ? 'Export ROM' : 'Export image', () => {
+      download(name + (kind === 'rom' ? '.nes' : '.fds'), result[kind], true);
+    }),
+  ];
+  if (preview) options.unshift(actionButton('Play edited ROM', () => labPreview(result.rom, preview)));
+  pane.replaceChildren(...options);
+  pane.hidden = false;
+}
+
+function resetCodeBench() {
+  codeBench.listing = null;
+  codeBench.cdl = null;
+  codeBench.input = null;
+  $('prg-offset').value = '0000';
+  $('prg-origin').value = '';
+  $('clear-cdl').hidden = true;
+  $('export-prg').disabled = true;
+  $('next-prg').disabled = true;
+  $('explain-prg').disabled = true;
+  $('prg-rows').replaceChildren();
+  $('prg-vectors').replaceChildren();
+  $('prg-explanation').hidden = true;
+  clearPrgEdits();
+  editExports('chr-exports');
+  note('chr-note', 'CHR imports begin at the selected tile. RGB palettes affect the tile preview.');
+}
+
+function linearInput(cdl = codeBench.cdl) {
+  const origin = $('prg-origin').value.trim();
+  return {offset: parseHex($('prg-offset').value, 'PRG offset'),
+    origin: origin ? parseHex(origin, 'CPU origin') : null, cdl};
+}
+
+async function readCode(query, desiredCdl = codeBench.cdl) {
+  if (!state.rom) return;
+  const base = state.rom;
+  const revision = (codeBench.revision || 0) + 1;
+  codeBench.revision = revision;
+  note('prg-status', 'Reading PRG-ROM…');
+  const listing = await api('prg', {rom: base, ...query});
+  if (base !== state.rom || codeBench.revision !== revision) return;
+  codeBench.listing = listing;
+  codeBench.input = query;
+  codeBench.cdl = desiredCdl;
+  renderCode();
+}
+
+function renderCode() {
+  const {listing, input} = codeBench;
+  const shown = listing.instructions;
+  $('walk-prg').disabled = listing.mapping !== 'NROM';
+  $('next-prg').disabled = listing.next_offset == null;
+  $('clear-cdl').hidden = !codeBench.cdl;
+  $('export-prg').disabled = false;
+  $('explain-prg').disabled = !state.ai || !shown.length;
+  $('prg-explanation').hidden = true;
+  const log = listing.cdl ? ' · FCEUX CDL loaded. Match the log to this ROM revision.' : '';
+  const mode = input.mode === 'trace'
+    ? ' · Static paths from vectors' + (listing.truncated ? ' · Limit reached' : '') +
+        ' · ' + Object.keys(listing.unresolved).length + ' unresolved stops'
+    : log || ' · Linear decoding can include data';
+  note('prg-status', listing.mapping + ' · ' + shown.length + ' rows' + mode);
+  $('prg-vectors').replaceChildren(...listing.vectors.map(vector => {
+    const name = vector.name + ' ' + hex(vector.cpu_address);
+    if (vector.prg_offset === null) return make('span', name, 'pill');
+    return actionButton(name, benchTask('prg-status', async () => {
+      $('prg-offset').value = hex(vector.prg_offset);
+      $('prg-origin').value = hex(vector.cpu_address);
+      await readCode(linearInput());
+    }));
+  }));
+  $('prg-rows').replaceChildren(...shown.map(insn => {
+    const row = make('tr');
+    const address = make('td');
+    const select = actionButton(hex(insn.prg_offset), () => {
+      $('edit-offset').value = hex(insn.prg_offset);
+      $('edit-before').value = insn.bytes;
+      $('edit-after').value = insn.bytes;
+      $('prg-edit-panel').open = true;
+      $('edit-after').focus();
+    });
+    select.classList.add('offset-link');
+    select.title = 'Select original bytes at file offset ' + hex(insn.file_offset);
+    address.append(select);
+    const instruction = make('td', insn.mnemonic + (insn.operand ? ' ' + insn.operand : ''));
+    if (insn.note) instruction.append(make('small', insn.note));
+    row.append(address, make('td', hex(insn.cpu_address)), make('td', insn.bytes),
+      instruction, make('td', insn.evidence));
+    return row;
+  }));
+}
+
+document.addEventListener('forge-cartridge-loaded', benchTask('prg-status', async () => {
+  $('prg-panel').hidden = false;
+  resetCodeBench();
+  await readCode(linearInput());
+}));
+document.addEventListener('forge-provider-loaded', () => {
+  $('explain-prg').disabled = !state.ai || !codeBench.listing?.instructions.length;
+});
+$('prg-controls').addEventListener('submit', benchTask('prg-status', async event => {
+  event.preventDefault();
+  await readCode(linearInput());
+}));
+click('walk-prg', benchTask('prg-status', () => readCode({mode: 'trace', count: 512})));
+click('next-prg', benchTask('prg-status', async () => {
+  const next = codeBench.listing.next_offset;
+  if (next === null) return;
+  const input = codeBench.input;
+  $('prg-offset').value = hex(next);
+  $('prg-origin').value = input.origin == null ? '' : hex((input.origin + next - input.offset) & 0xFFFF);
+  await readCode(linearInput());
+}));
+benchFile('open-cdl', 'prg-status', async file => {
+  const cdl = await binary(file);
+  await readCode(linearInput(cdl), cdl);
+});
+click('clear-cdl', benchTask('prg-status', () => readCode(linearInput(null), null)));
+click('export-prg', () => download(stem(state.romName) + '-prg.json', codeBench.listing));
+
+function clearPrgEdits() {
+  codeBench.editRevision = (codeBench.editRevision || 0) + 1;
+  codeBench.plan = null;
+  $('edit-offset').value = '';
+  $('edit-before').value = '';
+  $('edit-after').value = '';
+  $('save-prg-plan').disabled = true;
+  $('clear-prg-edits').disabled = true;
+  editExports('prg-exports');
+  note('prg-edit-summary', 'Select a PRG offset in the listing to fill the edit form.');
+}
+
+async function stagePrg(plan) {
+  const rom = state.rom;
+  const revision = (codeBench.editRevision || 0) + 1;
+  codeBench.editRevision = revision;
+  const result = await api('edit-prg', {rom, plan});
+  if (rom !== state.rom || revision !== codeBench.editRevision) return;
+  codeBench.plan = plan;
+  $('save-prg-plan').disabled = false;
+  $('clear-prg-edits').disabled = false;
+  note('prg-edit-summary', 'Staged ' + plan.edits.length + (plan.edits.length === 1 ? ' edit. ' : ' edits. ') +
+    plan.edits.map(edit => hex(edit.offset) + ' · ' + edit.before + ' → ' + edit.after).slice(0, 6).join('  |  '));
+  editExports('prg-exports', result, stem(state.romName) + '-prg', 'rom', 'Previewing PRG edits.');
+}
+$('prg-edit-form').addEventListener('submit', benchTask('prg-edit-summary', async event => {
+  event.preventDefault();
+  const before = $('edit-before').value.trim();
+  const after = $('edit-after').value.trim();
+  const offset = parseHex($('edit-offset').value, 'PRG offset');
+  const existing = codeBench.plan?.edits || [];
+  const edits = existing.filter(item => item.offset !== offset);
+  edits.push({offset, before, after});
+  await stagePrg({source_sha256: state.cartridge.sha256, edits});
+}));
+benchFile('import-prg-plan', 'prg-edit-summary', async file => stagePrg(await fileJSON(file)));
+click('clear-prg-edits', () => {
+  clearPrgEdits();
+  labPreview(state.rom, 'PRG edits cleared.');
+});
+click('save-prg-plan', () => download(stem(state.romName) + '-prg-plan.json', codeBench.plan));
+$('prg-ai').addEventListener('submit', benchTask('prg-status', async event => {
+  event.preventDefault();
+  const listing = codeBench.listing;
+  $('prg-explanation').hidden = true;
+  $('explain-prg').disabled = true;
+  note('prg-status', 'Analyzing up to 64 rows…');
+  try {
+    const {explanation} = await api('explain-prg', {rom: state.rom, ...codeBench.input, brief: $('prg-brief').value});
+    if (listing !== codeBench.listing) return;
+    const observations = make('ul');
+    for (const {offset, text} of explanation.observations) {
+      const item = make('li');
+      item.append(make('code', hex(offset)), document.createTextNode(' ' + text));
+      observations.append(item);
+    }
+    $('prg-explanation').replaceChildren(make('p', 'AI INTERPRETATION', 'eyebrow'), make('p', explanation.summary), observations);
+    $('prg-explanation').hidden = false;
+    note('prg-status', 'AI interpretation available. Evidence is labeled on each listing row.');
+  } finally {
+    $('explain-prg').disabled = !state.ai || !codeBench.listing?.instructions.length;
+  }
+}));
+
+click('export-chr', benchTask('chr-note', async () => {
+  const base = state.rom;
+  const start = state.start;
+  const count = state.page.length;
+  const edited = state.edits.size ? (await buildTileEdits()).rom : base;
+  const {chr} = await api('read-chr', {rom: edited, start, count});
+  if (state.rom !== base) return;
+  download(stem(state.romName) + '-tiles-' + start + '.chr', chr, true);
+}));
+benchFile('open-chr', 'chr-note', async file => {
+  const rom = state.rom;
+  const start = state.tile;
+  const sha = state.cartridge.sha256;
+  const chr = await binary(file);
+  const result = await api('write-chr', {rom, start, chr, source_sha256: sha});
+  if (rom !== state.rom) return;
+  const count = file.size / 16;
+  note('chr-note', 'Staged raw CHR for tiles ' + start + '–' + (start + count - 1) + ' on the current cartridge.');
+  editExports('chr-exports', result, stem(state.romName) + '-chr', 'rom', 'Previewing imported CHR.');
+});
+
+let paletteBytes = null;
+function usePalette(colors) {
+  pixelColors = colors;
+  colors.forEach((color, slot) => $('tile-panel').style.setProperty('--chr-' + slot, color));
+  if (state.page.length) drawTiles();
+}
+function applyPalette() {
+  const slots = $('palette-slots').value.trim().split(/\s+/);
+  if (slots.length !== 4 || slots.some(value => !/^[0-3]?[0-9A-F]$/i.test(value))) {
+    throw new Error('Enter four color indices between 00 and 3F.');
+  }
+  usePalette(slots.map(slot => {
+    const at = parseInt(slot, 16) * 3;
+    return '#' + Array.from(paletteBytes.slice(at, at + 3), b => b.toString(16).padStart(2, '0')).join('');
+  }));
+}
+benchFile('open-pal', 'chr-note', async file => {
+  if (![192, 1536].includes(file.size)) throw new Error('Expected a 192-byte or 1,536-byte NES RGB palette.');
+  paletteBytes = new Uint8Array(await file.arrayBuffer());
+  $('palette-form').hidden = false;
+  $('clear-pal').hidden = false;
+  applyPalette();
+  note('chr-note', 'Loaded ' + file.name + ' for the tile preview.' + (file.size === 1536 ? ' Showing the base 64 colors.' : ''));
+});
+$('palette-form').addEventListener('submit', benchTask('chr-note', async event => {
+  event.preventDefault();
+  applyPalette();
+  note('chr-note', 'Tile preview colors updated.');
+}));
+click('clear-pal', () => {
+  paletteBytes = null;
+  $('palette-form').hidden = true;
+  $('clear-pal').hidden = true;
+  usePalette(defaultPixelColors);
+  note('chr-note', 'Tile preview colors reset.');
+});
+
+async function loadDisk(data, name) {
+  const revision = (diskBench.revision || 0) + 1;
+  diskBench.revision = revision;
+  const {image} = await api('inspect-fds', {disk: data});
+  if (revision !== diskBench.revision) return;
+  Object.assign(diskBench, {data, name, image});
+  $('disk-name').textContent = name;
+  $('disk-empty').hidden = true;
+  $('disk-contents').hidden = false;
+  $('download-disk').disabled = false;
+  $('disk-patch').disabled = false;
+  $('disk-side').replaceChildren(...image.sides.map(side => {
+    const option = make('option', 'Side ' + (side.index + 1) + ' · ' + (side.game || 'Unnamed'));
+    option.value = side.index;
+    return option;
+  }));
+  renderSide();
+  note('disk-status', image.sides.length + (image.sides.length === 1 ? ' side' : ' sides') +
+    ' · ' + (image.headered ? 'Headered fwNES' : 'Headerless fwNES'));
+}
+
+function currentSide() {
+  return diskBench.image.sides[Number($('disk-side').value)];
+}
+function renderSide() {
+  const side = currentSide();
+  $('disk-file').replaceChildren(...side.files.map(file => {
+    const option = make('option', (file.index + 1) + ' · ' + (file.name || 'Unnamed'));
+    option.value = file.index;
+    return option;
+  }));
+  $('disk-file').disabled = !side.files.length;
+  $('extract-disk-file').disabled = !side.files.length;
+  $('replace-disk-file').disabled = !side.files.length;
+  note('disk-metadata', 'Declared files ' + side.declared_count + ' · Parsed files ' + side.files.length +
+    ' · Boot file ID ' + hex(side.boot_id, 2) + ' · Revision ' + side.revision +
+    (side.trailing_nonzero ? ' · Nonzero bytes after file blocks' : ''));
+  $('disk-files').replaceChildren(...side.files.map(file => {
+    const row = make('tr');
+    const index = make('td');
+    const select = actionButton(file.index + 1, () => { $('disk-file').value = file.index; });
+    select.classList.add('offset-link');
+    index.append(select);
+    row.append(index, make('td', file.name || 'Unnamed'), make('td', hex(file.id, 2)),
+      make('td', file.kind), make('td', hex(file.address)), make('td', file.size),
+      make('td', hex(file.offset, 6)), make('td', file.extra ? 'Beyond declared count' : 'Declared'));
+    return row;
+  }));
+  note('disk-change', '');
+  editExports('disk-exports');
+}
+
+function diskSelection() {
+  const side = currentSide();
+  return {side: side.index, index: Number($('disk-file').value)};
+}
+
+$('disk-side').addEventListener('change', renderSide);
+click('example-disk', benchTask('disk-status', async () => {
+  const {disk} = await api('demo-fds');
+  await loadDisk(disk, 'forge-data-demo.fds');
+}));
+benchFile('open-disk', 'disk-status', async file => loadDisk(await binary(file), file.name));
+click('download-disk', () => download(diskBench.name, diskBench.data, true));
+click('export-disk-info', () => download(stem(diskBench.name) + '-directory.json', diskBench.image));
+click('extract-disk-file', benchTask('disk-change', async () => {
+  const data = diskBench.data;
+  const {side, index} = diskSelection();
+  const name = currentSide().files[index].name || 'unnamed';
+  const {file} = await api('extract-fds', {disk: data, side, index});
+  if (data !== diskBench.data) return;
+  download('side-' + (side + 1) + '-' + filename(name) + '.bin', file, true);
+}));
+benchFile('replace-disk-file', 'disk-change', async file => {
+  const data = diskBench.data;
+  const selection = diskSelection();
+  const sha = diskBench.image.sha256;
+  const payload = await binary(file);
+  const result = await api('replace-fds', {disk: data, ...selection, file: payload, source_sha256: sha});
+  if (data !== diskBench.data || selection.side !== currentSide().index) return;
+  note('disk-change', 'Staged a ' + file.size + '-byte replacement for file ' + (selection.index + 1));
+  editExports('disk-exports', result, stem(diskBench.name) + '-edited', 'disk');
+});
+benchFile('disk-patch', 'disk-status', async file => {
+  const data = diskBench.data;
+  const {disk, format} = await api('patch', {rom: data, patch: await binary(file)});
+  if (data !== diskBench.data) return;
+  await loadDisk(disk, stem(diskBench.name) + '-patched.fds');
+  note('disk-status', format === 'bps' ? 'BPS patch applied and target checksum verified.' :
+    'IPS patch applied. IPS carries no base or target checksum.');
+});
