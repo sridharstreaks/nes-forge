@@ -171,7 +171,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 def serve(port, open_browser=False):
     with ThreadingHTTPServer(('127.0.0.1', port), StudioHandler) as server:
         url = f'http://127.0.0.1:{server.server_port}/'
-        print(f'TileHarbor Studio running at {url}', flush=True)
+        print(f'streaksnes Studio running at {url}', flush=True)
         if open_browser:
             webbrowser.open(url)
         try:

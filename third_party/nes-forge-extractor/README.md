@@ -2,10 +2,10 @@
 
 This optional, standalone Node.js tool is from [the-pepsi-kid/Nes-Forge](https://github.com/the-pepsi-kid/Nes-Forge/blob/d82fef6e0b00dec4a3701b6f55b25c17be3f9f03/tools/extract-cartridge.cjs), at commit `d82fef6e0b00dec4a3701b6f55b25c17be3f9f03`. The source is vendored unchanged under Apache-2.0. See the accompanying [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-From the TileHarbor repository root:
+From the streaksnes repository root:
 
 ```sh
-node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/signal-below.nes /tmp/tileharbor-extraction
+node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/signal-below.nes /tmp/streaksnes-extraction
 node third_party/nes-forge-extractor/extract-cartridge.cjs --self-test
 ```
 

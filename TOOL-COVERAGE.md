@@ -1,8 +1,8 @@
 # NES tool coverage
 
-TileHarbor connects original game creation, binary inspection, checked edits, emulator playtests, and patch export. External editors and debuggers fit through their file formats or scripting interfaces.
+streaksnes connects original game creation, binary inspection, checked edits, emulator playtests, and patch export. External editors and debuggers fit through their file formats or scripting interfaces.
 
-| Utility or reference | How it fits TileHarbor |
+| Utility or reference | How it fits streaksnes |
 | --- | --- |
 | [Cartridge extractor from the-pepsi-kid’s NES Forge](third_party/nes-forge-extractor/README.md) | Included as a standalone tool for raw PRG and CHR bank dumps, CHR contact sheets, and ROM-relative provenance. |
 | NESExplorer and NESInfo | **In v0.2.** iNES and NES 2.0 metadata, mapper, mirroring, bank locations, hashes, CHR bytes and PRG listings. |
@@ -10,19 +10,19 @@ TileHarbor connects original game creation, binary inspection, checked edits, em
 | FDS Explorer | **In v0.2.** Inspect fwNES sides, list file blocks, extract payloads, replace equal-size files and make patches. Repacking, QD and disk playback need separate support. |
 | RPC204-0001 and RPC204-0003 | **Format supported in v0.2.** Import standard NES RGB `.pal` data for the CHR preview. Variant files use their base 64 colors. Rendering or patching a game's in-ROM palette is a separate workflow. |
 | ZappR Toolkit and ZappR Reference | **Patch workflow covered by BPS and IPS.** ZPR compatibility remains unverified. |
-| A/NES PRO | Classic Amiga emulator reference. Forge bundles JSNES for playtests. Mesen Community Edition and FCEUX are relevant for tracing and mapper-specific checks. |
+| A/NES PRO | Classic Amiga emulator reference. streaksnes bundles JSNES for playtests. Mesen Community Edition and FCEUX are relevant for tracing and mapper-specific checks. |
 | Mos2Mot | 6502-to-68000 source conversion for cross-platform ports. Native NES cartridge work uses 6502 assembly. |
 | SNES Game Genie | SNES cheat codes. NES cheat decoding, live cheats and persistent ROM editing are distinct workflows. |
 
-The supplied ROMhacking.net and Goondocks pages were inaccessible during research. The tool mapping uses the supplied catalog descriptions and the public technical references below. None of those legacy binaries is required for Forge.
+The supplied ROMhacking.net and Goondocks pages were inaccessible during research. The tool mapping uses the supplied catalog descriptions and the public technical references below. None of those legacy binaries is required for streaksnes.
 
 ## Where the remaining work belongs
 
 | Layer | Current starting point | Remaining work |
 | --- | --- | --- |
-| Existing-game analysis | Forge PRG views and FCEUX CDL import | Emulator-backed traces, breakpoints, memory watches, mapper state, PPU and APU inspection, symbol and trace import. The Mesen for AI project already exposes stepping, input, debugger and coverage operations. |
-| Game-specific extensions | Forge room projects, exact-base byte edits, and a source adapter for Shiru's Chase | Additional game adapters with revision identification, level codecs, compression, relocation, and bank budgets. |
-| Authoring | Forge's room engine, tile editor and raw CHR exchange | Scrolling engines, metatiles, nametables, attribute tables, metasprites, asset budgets and project formats for engines such as NESFab or cc65-based games. NEXXT exports raw CHR for the existing tile workflow. |
+| Existing-game analysis | streaksnes PRG views and FCEUX CDL import | Emulator-backed traces, breakpoints, memory watches, mapper state, PPU and APU inspection, symbol and trace import. The Mesen for AI project already exposes stepping, input, debugger and coverage operations. |
+| Game-specific extensions | streaksnes room projects, exact-base byte edits, and a source adapter for Shiru's Chase | Additional game adapters with revision identification, level codecs, compression, relocation, and bank budgets. |
+| Authoring | The streaksnes room engine, tile editor and raw CHR exchange | Scrolling engines, metatiles, nametables, attribute tables, metasprites, asset budgets and project formats for engines such as NESFab or cc65-based games. NEXXT exports raw CHR for the existing tile workflow. |
 | Audio and toolchains | Demo engine pulse effects and a small assembler | Tracker and sound-engine integration such as FamiStudio, plus general ca65/ld65 projects and linker maps. |
 | Compatibility and release | Controller-driven JSNES playback, BPS and IPS | Additional mapper tests, Mesen-backed replay, FDS runtime checks, and tests on hardware or flash cartridges. |
 

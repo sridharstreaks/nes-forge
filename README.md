@@ -1,12 +1,12 @@
-# TileHarbor Studio v0.3.1
+# streaksnes Studio v0.3.1
 
-TileHarbor is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
+streaksnes is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
 
 ## Launch Studio
 
-Requirements are Python 3.10 or later and a modern web browser. Forge bundles the emulator and uses the Python standard library. Node.js 18 or later is optional for automated playtests.
+Requirements are Python 3.10 or later and a modern web browser. streaksnes bundles the emulator and uses the Python standard library. Node.js 18 or later is optional for automated playtests.
 
-Open a terminal in the extracted TileHarbor folder or repository checkout and run:
+Open a terminal in the extracted streaksnes folder or repository checkout and run:
 
 ```sh
 python3 -m forge serve --open
@@ -18,7 +18,7 @@ On Windows, use `py -3` in place of `python3`. The studio opens at [127.0.0.1:87
 | --- | --- |
 | Create an original game | Choose **New project**. Name it, paint a room, add rooms, then select **Build & play**. Export source JSON to keep the editable project. |
 | Extend Signal Below | Choose **Try an extension** in the AI workshop, review **Root Relay**, and select **Apply & build**. Use **ROM** to export the expanded game or **BPS** to patch the original. |
-| Extend a Forge cartridge from binary | Open its `.nes` from **Open project or ROM**. Forge recovers the embedded editable project after a byte-for-byte rebuild check. Add or modify rooms, rebuild, and export a BPS patch against the imported ROM. |
+| Extend a streaksnes cartridge from binary | Open its `.nes` from **Open project or ROM**. streaksnes recovers the embedded editable project after a byte-for-byte rebuild check. Add or modify rooms, rebuild, and export a BPS patch against the imported ROM. |
 | Inspect or edit cartridge code | In **ROM Lab**, select **Program ROM**. Disassemble a PRG offset, jump to an interrupt vector, trace static NROM paths, or import a FCEUX CDL. Select an offset to stage a byte edit and play the result. |
 | Modify cartridge graphics | Select a CHR tile and paint its palette indices. Import or export raw `.chr` under **Raw CHR and RGB palette**. Load a 192-byte or 1,536-byte RGB `.pal` and choose four color indices for tile previews. |
 | Inspect or edit disk files | In **Disk Lab**, open a headered or headerless fwNES `.fds`. Browse each side, extract a file, or replace its payload with an equal-size file. Use **Open sample disk** to try the synthetic two-sided fixture. |
@@ -31,22 +31,22 @@ Press Enter or tap **Start** to play. Move with the arrow keys or on-screen D-pa
 The optional [cartridge extractor](third_party/nes-forge-extractor/README.md) from the-pepsi-kid's NES Forge exports raw PRG and CHR banks, grayscale tile contact sheets, and JSON with physical file offsets and SHA-256 hashes. It runs locally with Node.js.
 
 ```sh
-node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/signal-below.nes /tmp/tileharbor-extraction
+node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/signal-below.nes /tmp/streaksnes-extraction
 ```
 
 ## Extend an external game
 
-Forge adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The Forge adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open the patched cartridge in ROM Lab to play it.
+streaksnes adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The streaksnes adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open the patched cartridge in ROM Lab to play it.
 
 ## Enable live AI
 
-Set `OPENAI_API_KEY` and `TILEHARBOR_MODEL` before launching. Existing configurations can still use `NES_FORGE_MODEL`. Use a model available to your API project that supports Chat Completions JSON mode. These shell commands read the key without echoing it:
+Set `OPENAI_API_KEY` and `STREAKSNES_MODEL` before launching. Existing configurations can still use `TILEHARBOR_MODEL` or `NES_FORGE_MODEL`. Use a model available to your API project that supports Chat Completions JSON mode. These shell commands read the key without echoing it:
 
 ```sh
 read -rs -p "OpenAI API key: " OPENAI_API_KEY
 echo
 export OPENAI_API_KEY
-export TILEHARBOR_MODEL="gpt-4.1-mini"
+export STREAKSNES_MODEL="gpt-4.1-mini"
 python3 -m forge serve --open
 ```
 
@@ -82,7 +82,7 @@ python3 -m forge extract-fds examples/cartridges/forge-data-demo.fds extracted.b
 python3 -m unittest discover -s tests -v
 ```
 
-PRG plans use `source_sha256` and an `edits` list. Each edit has a zero-based PRG-relative `offset` plus hexadecimal `before` and `after` byte strings of equal length. Forge verifies the source hash, expected bytes, range and absence of overlaps before writing. File offsets in the analysis JSON include headers and trainers. CPU addresses are a third coordinate, based on mapped banks.
+PRG plans use `source_sha256` and an `edits` list. Each edit has a zero-based PRG-relative `offset` plus hexadecimal `before` and `after` byte strings of equal length. streaksnes verifies the source hash, expected bytes, range and absence of overlaps before writing. File offsets in the analysis JSON include headers and trainers. CPU addresses are a third coordinate, based on mapped banks.
 
 The linear decoder supports the official 6502 instruction set. Unofficial opcodes appear as raw bytes. Static tracing walks direct jumps, calls and both branch paths from NROM vectors. Indirect jumps and unresolved addresses appear as stops in the JSON. UxROM listings identify the fixed upper bank and display switchable offsets against their usual lower CPU window. Other mappers use file offsets or a manually supplied CPU origin. A FCEUX CDL adds runtime markings to a linear listing. Each log must match its ROM revision, and unlogged bytes remain unclassified.
 
@@ -109,7 +109,7 @@ A project edit plan has a text `summary` and an `operations` array. Operations r
 | `set_theme` | `index`, `theme` |
 | `set_cell` | `index`, `x`, `y`, `tile` |
 
-A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array of objects with `index` and an 8 × 8 integer `pixels` grid. Values 0–3 refer to slots within the palette selected by the running game. For a sprite, slot 0 is transparent. Every occurrence of the edited pattern sees the change. Forge verifies the source SHA-256 before applying the edits. BPS separately stores checksums for source, target, and patch.
+A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array of objects with `index` and an 8 × 8 integer `pixels` grid. Values 0–3 refer to slots within the palette selected by the running game. For a sprite, slot 0 is transparent. Every occurrence of the edited pattern sees the change. streaksnes verifies the source SHA-256 before applying the edits. BPS separately stores checksums for source, target, and patch.
 
 ### Framework boundaries
 
@@ -124,7 +124,7 @@ A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array o
 
 A new engine or authorized existing title can be supported through a game-specific adapter that maps editable data to explicit cartridge addresses or source files, validates changes, and provides controller-driven regression tests. Mapper parsing alone provides the bank layout. Level formats, scripts, compressed graphics, and transition logic are game-specific.
 
-[Tool coverage and integration roadmap](TOOL-COVERAGE.md) maps the researched utilities to Forge workflows.
+[Tool coverage and integration roadmap](TOOL-COVERAGE.md) maps the researched utilities to streaksnes workflows.
 
 ## References and dependencies
 

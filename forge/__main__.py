@@ -42,7 +42,7 @@ def cli():
     options.choices['serve'].add_argument('--open', action='store_true')
     arguments = {
         'build': ('Compile a project to .nes', ('project', 'output')),
-        'reopen': ('Extract a Forge project from its generated .nes', ('rom', 'output')),
+        'reopen': ('Extract a streaksnes project from its generated .nes', ('rom', 'output')),
         'inspect': ('Read a cartridge header, bank layout and SHA-256', ('rom',)),
         'apply-plan': ('Validate a plan and write the edited project', ('project', 'plan', 'output')),
         'propose': ('Generate a validated OpenAI plan from a text brief file', ('project', 'brief', 'output')),
@@ -138,7 +138,7 @@ def cli():
             case 'extend-chase':
                 print(emit_json(chase.extend(args.output, args.stage)), end='')
     except (OSError, ValueError, RecursionError) as error:
-        parser.exit(1, f'TileHarbor: {error}\n')
+        parser.exit(1, f'streaksnes: {error}\n')
 
 
 if __name__ == '__main__':
