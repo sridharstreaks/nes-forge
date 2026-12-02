@@ -2,7 +2,7 @@
 
 const adapterState = {catalog: [], selected: null, replayROM: null, trace: null, checking: false, previewing: false};
 const editorControls = ['adapter-select', 'adapter-title', 'adapter-map', 'adapter-import',
-  'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build'];
+  'adapter-export', 'adapter-reset', 'adapter-validate', 'adapter-build', 'adapter-recheck-compiler'];
 const replayControls = ['adapter-proof', 'replay-rom', 'replay-trace', 'replay-run'];
 
 function setDisabled(ids, value) {
@@ -33,7 +33,22 @@ function writeStage(stage) {
 
 function enableEditor() {
   setDisabled(editorControls, false);
-  $('adapter-build').disabled = !adapterState.selected.build_available;
+  const ready = adapterState.selected.build_available;
+  const button = $('adapter-build');
+  const setup = $('adapter-build-setup');
+  button.textContent = ready ? 'Build extension' : 'Set up cc65';
+  button.classList.toggle('primary', ready);
+  $('adapter-build-note').textContent = ready
+    ? 'Builds the original and extended cartridges and verifies the BPS patch.'
+    : 'The Chase compiler (cl65) was not found on Studio’s PATH.';
+  if (ready) {
+    setup.hidden = true;
+    button.removeAttribute('aria-controls');
+    button.removeAttribute('aria-expanded');
+  } else {
+    button.setAttribute('aria-controls', setup.id);
+    button.setAttribute('aria-expanded', !setup.hidden);
+  }
 }
 
 function playAdapterROM(rom, snapshot = null) {
@@ -58,9 +73,6 @@ function selectAdapter(id) {
   adapterState.selected = adapter;
   writeStage(adapter.manifest);
   $('adapter-legend').textContent = adapter.legend;
-  $('adapter-build-note').textContent = adapter.build_available
-    ? 'Builds the original and extended cartridges and verifies the BPS patch.'
-    : 'Install cc65 and put cl65 on PATH to build extensions. The shipped proof is ready to play.';
   const variants = Object.entries(adapter.variants).map(([key, variant]) => option(key,
     (key === 'base' ? 'Original · ' : 'Extended · ') + variant.stages.length + ' stages'));
   $('adapter-variant').replaceChildren(...variants);
@@ -161,6 +173,12 @@ click('adapter-reset', () => {
   status('adapter', 'Restored the example stage.');
 });
 click('adapter-build', task('adapter', async () => {
+  if (!adapterState.selected.build_available) {
+    const setup = $('adapter-build-setup');
+    setup.hidden = !setup.hidden;
+    $('adapter-build').setAttribute('aria-expanded', !setup.hidden);
+    return;
+  }
   const stage = readStage();
   await editStage(async () => {
     $('adapter-downloads').hidden = true;
@@ -169,6 +187,21 @@ click('adapter-build', task('adapter', async () => {
     showBuild(build);
     status('adapter', 'Built ' + stage.title + '. BPS patch verified.');
   });
+}));
+click('adapter-recheck-compiler', benchTask('adapter-compiler-status', async () => {
+  note('adapter-compiler-status', 'Checking for cl65…');
+  await editStage(async () => {
+    const {adapters} = await api('adapters');
+    const {build_available: available} = adapters.find(item => item.id === adapterState.selected.id);
+    adapterState.selected.build_available = available;
+  });
+  if (adapterState.selected.build_available) {
+    note('adapter-compiler-status', '');
+    status('adapter', 'cc65 detected. You can build the extension.');
+    $('adapter-build').focus();
+  } else {
+    note('adapter-compiler-status', 'Studio still cannot find cl65. Restart Studio if you changed Path.', true);
+  }
 }));
 click('adapter-preview', async () => {
   adapterState.previewing = true;

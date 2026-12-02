@@ -291,6 +291,17 @@
                 <button type="button" class="primary" id="adapter-build" disabled>Build extension</button>
               </div>
               <p id="adapter-build-note" class="bench-note"></p>
+              <div id="adapter-build-setup" class="adapter-form" hidden>
+                <p class="bench-note">Install cc65 on the computer running Studio.</p>
+                <ul class="bench-note">
+                  <li>On Windows, extract the <a href="https://cc65.github.io/" target="_blank" rel="noopener">cc65 Windows Snapshot</a> to <code>C:\cc65</code>. Add <code>C:\cc65\bin</code> to your user Path.</li>
+                  <li>On macOS with Homebrew, run <code>brew install cc65</code>.</li>
+                  <li>On Debian or Ubuntu, run <code>sudo apt install cc65</code>.</li>
+                </ul>
+                <p class="bench-note">Run <code>cl65 --version</code> in the terminal that launches Studio. If you changed Path, export any edits, then restart Studio from a new terminal.</p>
+                <div class="actions"><button type="button" id="adapter-recheck-compiler">Recheck cc65</button></div>
+                <p id="adapter-compiler-status" class="bench-note" role="status"></p>
+              </div>
               <div id="adapter-downloads" class="actions" hidden></div>
             </form>
           </section>

@@ -1,10 +1,10 @@
-# streaksnes Studio v0.4.1
+# streaksnes Studio v0.4.2
 
 streaksnes is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
 
 ## Launch Studio
 
-Requirements are Python 3.10 or later and a modern web browser. streaksnes bundles the emulator and uses the Python standard library. Node.js 18 or later enables controller replays and the Chase stage picker. cc65 enables building Chase extensions.
+Requirements are Python 3.10 or later and a modern web browser. streaksnes bundles the emulator and uses the Python standard library. Node.js 18 or later enables controller replays and the Chase stage picker. Chase builds need the [cc65 toolchain](examples/chase/README.md#build-from-source).
 
 Open a terminal in the extracted streaksnes folder or repository checkout and run:
 
@@ -123,7 +123,7 @@ A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array o
 
 ### Framework boundaries
 
-| Component | v0.4.1 scope |
+| Component | v0.4.2 scope |
 | --- | --- |
 | Builder | Original mapper 0 engine, one fixed ruleset, 16 rooms per project, 32 KiB PRG and 8 KiB CHR. The engine and art live in `forge/runtime.asm` and `forge/graphics.py`. |
 | Existing ROM support | Header and bank inspection, PRG listing and fixed-size edits, CHR tile work, and BPS/IPS import/export. Semantic changes to existing levels and enemies require a game-specific adapter. CHR-RAM games keep their tile patterns elsewhere. |

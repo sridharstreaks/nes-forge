@@ -16,7 +16,15 @@ The replay runner boots a fresh emulator, plays through controller input, and ch
 
 ## Build from source
 
-Install cc65 and place `cl65` on PATH. In Studio choose **Build extension**, or run this from the streaksnes root:
+Install cc65 on the computer that runs Studio.
+
+- **Windows**. Extract the [cc65 Windows Snapshot](https://cc65.github.io/) to `C:\cc65` and add `C:\cc65\bin` to your user Path. Open a new terminal after changing Path.
+- **macOS**. Run `brew install cc65` if you use Homebrew.
+- **Debian or Ubuntu**. Run `sudo apt install cc65`.
+
+Run `cl65 --version` in the terminal that launches Studio. If Studio is already running and you changed Path, export any edits and restart Studio from the new terminal. **Set up cc65 → Recheck cc65** lets you check again after installing into a directory already on Studio’s PATH.
+
+With cc65 available, choose **Build extension** in Studio or run the following from the streaksnes root.
 
 ```sh
 python3 -m forge extend-chase build/chase
