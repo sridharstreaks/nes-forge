@@ -157,6 +157,25 @@ $('prg-controls').addEventListener('submit', benchTask('prg-status', async event
   await readCode(linearInput());
 }));
 let mesenReport, mesenSettings = {}, mesenRun = 0;
+function showMesenWrites(capture) {
+  const results = $('mesen-writes');
+  results.replaceChildren();
+  if (!capture) return;
+  const readsLabel = capture.reads ? ' · expand a write for preceding PRG reads' : '';
+  results.append(make('p', capture.events.length + ' of ' + capture.total + ' RAM changes recorded' + readsLabel + '.'));
+  for (const event of capture.events) {
+    const details = make('details');
+    const writer = event.pc_prg_offset === null ? '' : ' · PRG ' + hex(event.pc_prg_offset);
+    details.append(make('summary', 'Frame ' + event.frame + ' · RAM ' + hex(event.cpu_address) + ' · ' +
+      hex(event.old_value, 2) + ' → ' + hex(event.value, 2) + ' · PC ' + hex(event.cpu_pc) + writer));
+    const lines = event.preceding_reads.map(read => 'Frame ' + read.frame + ' · PRG ' + hex(read.prg_offset) +
+      ' · file ' + hex(read.file_offset) + ' · ' + hex(read.value, 2) + ' · PC ' + hex(read.cpu_pc));
+    details.append(make('p', lines.length ? lines.join('\n') : 'No preceding PRG reads captured.'));
+    details.lastElementChild.style.whiteSpace = 'pre-line';
+    results.append(details);
+  }
+}
+
 document.addEventListener('forge-cartridge-loaded', () => {
   mesenRun++;
   mesenReport = null;
@@ -167,7 +186,9 @@ document.addEventListener('forge-cartridge-loaded', () => {
   $('mesen-first').value = 1;
   $('mesen-last').value = 300;
   $('mesen-watches').value = '';
+  $('mesen-write-addresses').value = '';
   $('mesen-spans').replaceChildren();
+  showMesenWrites();
   note('mesen-status', '');
 });
 benchFile('mesen-spec', 'mesen-status', async file => {
@@ -177,10 +198,15 @@ benchFile('mesen-spec', 'mesen-status', async file => {
       spec.watches.some(address => !Number.isInteger(address)))) {
     throw new Error('Trace watch addresses must be integers.');
   }
+  const addresses = spec.ram_writes?.addresses ?? [];
+  if (!Array.isArray(addresses) || addresses.some(address => !Number.isInteger(address))) {
+    throw new Error('RAM write addresses must be integers.');
+  }
   mesenSettings = spec;
   $('mesen-first').value = spec.first_frame ?? 1;
   $('mesen-last').value = spec.frames ?? 300;
   $('mesen-watches').value = (spec.watches ?? []).map(address => hex(address)).join(', ');
+  $('mesen-write-addresses').value = addresses.map(address => hex(address)).join(', ');
   note('mesen-status', 'Trace settings loaded.');
 });
 $('mesen-form').addEventListener('submit', benchTask('mesen-status', async event => {
@@ -188,10 +214,15 @@ $('mesen-form').addEventListener('submit', benchTask('mesen-status', async event
   const spec = {...mesenSettings, first_frame: Number($('mesen-first').value),
     frames: Number($('mesen-last').value),
     watches: $('mesen-watches').value.split(',').filter(text => text.trim()).map(text => parseHex(text, 'Watch address'))};
+  const addresses = $('mesen-write-addresses').value.split(',').filter(text => text.trim())
+    .map(text => parseHex(text, 'RAM write address'));
+  if (addresses.length) spec.ram_writes = {...spec.ram_writes, addresses};
+  else delete spec.ram_writes;
   const pending = ++mesenRun;
   $('mesen-run').disabled = true;
   $('mesen-export').disabled = true;
   $('mesen-spans').replaceChildren();
+  showMesenWrites();
   note('mesen-status', 'Recording runtime access in Mesen…');
   try {
     const report = await api('mesen-trace', {rom: state.rom, spec});
@@ -203,6 +234,7 @@ $('mesen-form').addEventListener('submit', benchTask('mesen-status', async event
     const capture = report.prg_reads;
     const hits = capture ? ' · ' + capture.events.length + ' of ' + capture.total + ' PRG reads recorded' : '';
     note('mesen-status', bytes + ' PRG bytes read · ' + report.samples.length + ' RAM samples' + hits + '.');
+    showMesenWrites(report.ram_writes);
     $('mesen-spans').replaceChildren(...spans.sort((a, b) => b.length - a.length).slice(0, 6).map(span =>
       actionButton('Read ' + hex(span.prg_offset) + ' · ' + span.length + ' B', benchTask('prg-status', async () => {
         $('prg-offset').value = hex(span.prg_offset);

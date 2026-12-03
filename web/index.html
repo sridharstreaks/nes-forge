@@ -179,6 +179,7 @@
                 <label>First frame<input id="mesen-first" type="number" min="1" max="36000" value="1" required></label>
                 <label>Last frame<input id="mesen-last" type="number" min="1" max="36000" value="300" required></label>
                 <label>RAM watches (hex)<input id="mesen-watches" maxlength="224" placeholder="0000, 005B, 005C"></label>
+                <label>RAM write addresses (hex)<input id="mesen-write-addresses" maxlength="224" placeholder="007D, 05FD"></label>
               </div>
               <div class="actions">
                 <label class="button file-button">Import trace settings<input type="file" id="mesen-spec" accept=".json"></label>
@@ -187,6 +188,7 @@
               </div>
               <p class="bench-note" id="mesen-status" role="status"></p>
               <div class="actions" id="mesen-spans"></div>
+              <div id="mesen-writes"></div>
             </form>
           </section>
           <section class="panel" id="tile-panel" hidden>

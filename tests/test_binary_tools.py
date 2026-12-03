@@ -27,6 +27,31 @@ class StallarFormatTest(unittest.TestCase):
 
 
 class MesenFormatTest(unittest.TestCase):
+    def test_ram_write_capture_context_can_precede_trace_window(self):
+        cart = rom.inspect(chase.proof_binary('base'))
+        capture = mesen.write_window({'ram_writes': {'addresses': [0x7d], 'limit': 1}})
+        output = ('SNT context_read 2 50 32818 51 49152 0',
+                  'SNT context_read 3 51 32819 52 49154 2')
+        records = ('SNT write 3 125 0 10 49156 4 2', *output, 'SNT sample 3',
+                   'SNT write_count 2', f'SNT complete {cart.prg_bytes}')
+        result = mesen.parse_output('\n'.join(records), cart, 3, 3, 1, [], write_capture=capture)['ram_writes']
+        self.assertEqual(result['total'], 2)
+        self.assertTrue(result['truncated'])
+        event, = result['events']
+        self.assertEqual((event['old_value'], event['value'], event['cpu_pc'], event['pc_prg_offset']),
+                         (0, 10, 49156, 4))
+        self.assertEqual([(read['frame'], read['file_offset']) for read in event['preceding_reads']],
+                         [(2, 66), (3, 67)])
+        with self.assertRaisesRegex(ForgeError, 'malformed trace record'):
+            mesen.parse_output('\n'.join(line for line in records if line != output[-1]),
+                               cart, 3, 3, 1, [], write_capture=capture)
+
+    def test_ram_write_capture_validation(self):
+        with self.assertRaisesRegex(ForgeError, 'distinct RAM write addresses'):
+            mesen.write_window({'ram_writes': {'addresses': [0x7d, 0x7d]}})
+        with self.assertRaisesRegex(ForgeError, 'lookback'):
+            mesen.write_window({'ram_writes': {'addresses': [0x7d], 'lookback_frames': 9}})
+
     def test_read_capture_preserves_order_and_reports_its_limit(self):
         cart = rom.inspect(chase.proof_binary('base'))
         capture = mesen.read_window({'prg_reads': {'offset': 48, 'length': 8, 'limit': 1}}, cart.prg_bytes)

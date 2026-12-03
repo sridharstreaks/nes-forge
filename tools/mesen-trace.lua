@@ -1,22 +1,80 @@
 -- Inputs and limits are validated and supplied by forge.mesen.
 local frame, inputIndex, mask = 0, 1, 0
 local buttons = {"a", "b", "select", "start", "up", "down", "left", "right"}
-local readCount = 0
+local readCount, writeCount = 0, 0
+local romType, cpuType = emu.memType.nesPrgRom, emu.memType.nesMemory
+local history, nextRead, historySize = {}, 1, 0
+local depth = writeCapture and writeCapture[3] or 0
+local lookback = writeCapture and writeCapture[4] or 0
+local instructionPc
 
-if capture then
-    local start, length, limit = table.unpack(capture)
-    local romType, cpuType = emu.memType.nesPrgRom, emu.memType.nesMemory
+local function cpuPosition(pc)
+    local source = emu.convertAddress(pc, cpuType)
+    return pc, source.memType == romType and source.address or -1
+end
+
+if writeCapture then
+    emu.addMemoryCallback(function(address)
+        if frame + 1 >= firstFrame - lookback and writeCount < writeCapture[2] then
+            instructionPc = address
+        end
+    end, emu.callbackType.exec, 0, 0xffff)
+end
+
+if capture or depth > 0 then
     emu.addMemoryCallback(function(address, value)
-        if frame + 1 < firstFrame or frame >= lastFrame then return end
+        local eventFrame = frame + 1
+        if eventFrame < firstFrame - lookback or frame >= lastFrame then return end
+        local keepContext = depth > 0 and writeCount < writeCapture[2]
+        local checkSpan = capture and eventFrame >= firstFrame
+        if not keepContext and not checkSpan then return end
         local source = emu.convertAddress(address, cpuType)
-        if source.memType ~= romType or source.address < start or source.address >= start + length then return end
-        readCount = readCount + 1
-        if readCount > limit then return end
-        local pc = emu.getState()["cpu.pc"]
-        local reader = emu.convertAddress(pc, cpuType)
-        local offset = reader.memType == romType and reader.address or -1
-        print(string.format("SNT read %d %d %d %d %d %d", frame + 1, source.address, address, value, pc, offset))
+        if source.memType ~= romType then return end
+        local inSpan = checkSpan and source.address >= capture[1] and source.address < capture[1] + capture[2]
+        if inSpan then readCount = readCount + 1 end
+        local emitRead = inSpan and readCount <= capture[3]
+        if not keepContext and not emitRead then return end
+        if emitRead then
+            local pc, offset = cpuPosition(emu.getState()["cpu.pc"])
+            print(string.format("SNT read %d %d %d %d %d %d", eventFrame, source.address, address, value, pc, offset))
+        end
+        if keepContext and instructionPc then
+            local pc, offset = cpuPosition(instructionPc)
+            history[nextRead] = {eventFrame, source.address, address, value, pc, offset}
+            nextRead = nextRead % depth + 1
+            historySize = math.min(historySize + 1, depth)
+        end
     end, emu.callbackType.read, 0x8000, 0xffff)
+end
+
+if writeCapture then
+    local addresses, limit = table.unpack(writeCapture)
+    local function watchWrite(address, value)
+        local eventFrame = frame + 1
+        if eventFrame < firstFrame or frame >= lastFrame then return end
+        local old = emu.read(address, emu.memType.nesDebug)
+        if old == value then return end
+        writeCount = writeCount + 1
+        if writeCount > limit then return end
+        local context = {}
+        for i = historySize, 1, -1 do
+            local read = history[(nextRead - i - 1) % depth + 1]
+            if read[1] >= eventFrame - lookback then
+                context[#context + 1] = read
+            end
+        end
+        local pc, offset = cpuPosition(instructionPc or emu.getState()["cpu.pc"])
+        print(string.format("SNT write %d %d %d %d %d %d %d", eventFrame, address, old, value, pc, offset, #context))
+        for _, read in ipairs(context) do print("SNT context_read " .. table.concat(read, " ")) end
+    end
+    -- CPU RAM is mirrored every $0800. The report uses the canonical address.
+    for _, address in ipairs(addresses) do
+        for mirror = 0, 0x1800, 0x800 do
+            emu.addMemoryCallback(function(cpuAddress, value)
+                watchWrite(cpuAddress & 0x7ff, value)
+            end, emu.callbackType.write, address + mirror)
+        end
+    end
 end
 
 emu.addEventCallback(function()
@@ -66,6 +124,7 @@ emu.addEventCallback(function()
     end
     emit(first, length, last)
     if capture then print("SNT read_count " .. readCount) end
+    if writeCapture then print("SNT write_count " .. writeCount) end
     print("SNT complete " .. length)
     emu.stop(0)
 end, emu.eventType.endFrame)
