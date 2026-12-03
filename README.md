@@ -1,4 +1,4 @@
-# streaksnes Studio v0.5.0
+# streaksnes Studio v0.5.1
 
 streaksnes is a local studio and command-line toolkit for building original NES room games, inspecting existing cartridges, and working with Famicom Disk System files. It builds runnable cartridges, plays compatible cartridges in an integrated emulator, and exports BPS and IPS patches. The included original game, **Signal Below**, starts with two rooms. The example extension adds **Root Relay**.
 
@@ -46,7 +46,7 @@ python3 -m forge verify-adapter chase
 python3 -m forge replay examples/chase/proof/Chase-Cobalt-Circuit.nes examples/chase/target-replay.json
 ```
 
-Replay JSON contains `version`, `rom_sha256`, `frames`, ordered `inputs`, and ordered `checks`. The runner accepts v1 input pairs of `[frame, button]`, where `null` releases the button. Studio exports v2 input pairs of `[frame, mask]`. The mask replaces the held buttons and can encode simultaneous presses. Bits 0–7 map to A, B, Select, Start, Up, Down, Left, and Right, in that order. Each checkpoint has a `frame` and `label`, plus `memory` address/byte pairs, a `nametable_sha256` over the first PPU nametable’s 960 tile bytes, or both. Checkpoints run before the input at that frame. The runner uses the bundled JSNES emulator for supported iNES cartridges without trainers and binds every run to the original ROM bytes. Browse the [example trace](examples/chase/target-replay.json) for a complete run.
+Replay JSON contains `version`, `rom_sha256`, `frames`, ordered `inputs`, and ordered `checks`. The runner accepts v1 input pairs of `[frame, button]`, where `null` releases the button. Studio exports v2 input pairs of `[frame, mask]`. The mask replaces the held buttons and can encode simultaneous presses. Bits 0–7 map to A, B, Select, Start, Up, Down, Left, and Right, in that order. Each checkpoint has a `frame` and `label`, plus `memory` address/byte pairs, a `nametable_sha256` over the first PPU nametable’s 960 tile bytes, or a `frame_sha256` over the rendered 256 × 240 RGB pixels in row order. A checkpoint can combine these checks. Checkpoints run before the input at that frame. Frame hashes check the render produced by the preceding emulated frame. The runner uses the bundled JSNES emulator for supported iNES cartridges without trainers and binds every run to the original ROM bytes. Browse the [example trace](examples/chase/target-replay.json) for a complete run.
 
 ## Extend a ROM without its source
 
@@ -59,6 +59,8 @@ python3 -m forge mesen-trace ROM.nes trace.json --spec examples/stallar/mesen-cr
 ```
 
 A trace spec accepts `first_frame`, `frames` (the last frame), `sample_every`, `watches` (internal CPU RAM addresses), and `inputs` (ordered frame/mask pairs in the replay v2 format). Mesen-host frame timing can differ from JSNES. The settings capture evidence in Mesen, while the shipped replay checks are verified in JSNES.
+
+For individual PRG reads, add `"prg_reads": {"offset": 4096, "length": 128, "limit": 256}` to the trace settings. The offset and length select physical PRG bytes. The optional limit caps the number of chronological records saved. Exported JSON includes the frame, value, file and CPU addresses, and the CPU PC at the time of each read. The PC can already point past the instruction's operands. The result gives the total hit count and marks truncated captures.
 
 In **ROM Lab → CHR tile editor → Import PNG as CHR**, select the destination tile and enter four NES color indices. Studio previews the source and quantized image, checks available CHR space, and exports raw 2bpp tiles or stages a replacement for BPS, IPS, and ROM export. PNG dimensions must be multiples of eight. Pixels below 50% alpha become slot 0. You can load a custom RGB `.pal` in **Raw CHR and RGB palette**. CHR changes affect pattern bytes. For sprite placement and in-game palettes, use the target game's own data.
 
@@ -137,7 +139,7 @@ A binary tile edit plan has `source_sha256` from `inspect` and a `tiles` array o
 
 ### Framework boundaries
 
-| Component | v0.5.0 scope |
+| Component | v0.5.1 scope |
 | --- | --- |
 | Builder | Original mapper 0 engine, one fixed ruleset, 16 rooms per project, 32 KiB PRG and 8 KiB CHR. The engine and art live in `forge/runtime.asm` and `forge/graphics.py`. |
 | Existing ROM support | Header and bank inspection, PRG listing and fixed-size edits, CHR tile work, and BPS/IPS import/export. Semantic changes to existing levels and enemies require a game-specific adapter. CHR-RAM games keep their tile patterns elsewhere. |

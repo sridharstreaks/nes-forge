@@ -1,6 +1,23 @@
 -- Inputs and limits are validated and supplied by forge.mesen.
 local frame, inputIndex, mask = 0, 1, 0
 local buttons = {"a", "b", "select", "start", "up", "down", "left", "right"}
+local readCount = 0
+
+if capture then
+    local start, length, limit = table.unpack(capture)
+    local romType, cpuType = emu.memType.nesPrgRom, emu.memType.nesMemory
+    emu.addMemoryCallback(function(address, value)
+        if frame + 1 < firstFrame or frame >= lastFrame then return end
+        local source = emu.convertAddress(address, cpuType)
+        if source.memType ~= romType or source.address < start or source.address >= start + length then return end
+        readCount = readCount + 1
+        if readCount > limit then return end
+        local pc = emu.getState()["cpu.pc"]
+        local reader = emu.convertAddress(pc, cpuType)
+        local offset = reader.memType == romType and reader.address or -1
+        print(string.format("SNT read %d %d %d %d %d %d", frame + 1, source.address, address, value, pc, offset))
+    end, emu.callbackType.read, 0x8000, 0xffff)
+end
 
 emu.addEventCallback(function()
     while inputs[inputIndex] and inputs[inputIndex][1] <= frame do
@@ -48,6 +65,7 @@ emu.addEventCallback(function()
         end
     end
     emit(first, length, last)
+    if capture then print("SNT read_count " .. readCount) end
     print("SNT complete " .. length)
     emu.stop(0)
 end, emu.eventType.endFrame)

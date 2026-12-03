@@ -27,6 +27,20 @@ class StallarFormatTest(unittest.TestCase):
 
 
 class MesenFormatTest(unittest.TestCase):
+    def test_read_capture_preserves_order_and_reports_its_limit(self):
+        cart = rom.inspect(chase.proof_binary('base'))
+        capture = mesen.read_window({'prg_reads': {'offset': 48, 'length': 8, 'limit': 1}}, cart.prg_bytes)
+        output = '\n'.join(('SNT sample 3', 'SNT read 3 50 32818 51 49152 0',
+                            'SNT read_count 3', f'SNT complete {cart.prg_bytes}'))
+        hit = mesen.parse_output(output, cart, 3, 3, 1, [], capture)['prg_reads']
+        self.assertEqual(hit['total'], 3)
+        self.assertTrue(hit['truncated'])
+        self.assertEqual(hit['events'], [{'frame': 3, 'prg_offset': 50, 'file_offset': 66,
+                                          'cpu_address': 32818, 'value': 51, 'cpu_pc': 49152,
+                                          'pc_prg_offset': 0}])
+        with self.assertRaisesRegex(ForgeError, 'capture limit'):
+            mesen.read_window({'prg_reads': {'offset': 48, 'length': 8, 'limit': 0}}, cart.prg_bytes)
+
     def test_trace_reports_distinct_prg_and_file_offsets(self):
         cart = rom.inspect(chase.proof_binary('base'))
         output = '\n'.join(('SNT sample 3 16', 'SNT prg 48 10 1', 'SNT prg 64 2 2',

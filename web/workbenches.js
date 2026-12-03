@@ -200,7 +200,9 @@ $('mesen-form').addEventListener('submit', benchTask('mesen-status', async event
     $('mesen-export').disabled = false;
     const spans = report.prg_access.filter(span => span.read);
     const bytes = spans.reduce((sum, span) => sum + span.length, 0);
-    note('mesen-status', bytes + ' PRG bytes read · ' + report.samples.length + ' RAM samples.');
+    const capture = report.prg_reads;
+    const hits = capture ? ' · ' + capture.events.length + ' of ' + capture.total + ' PRG reads recorded' : '';
+    note('mesen-status', bytes + ' PRG bytes read · ' + report.samples.length + ' RAM samples' + hits + '.');
     $('mesen-spans').replaceChildren(...spans.sort((a, b) => b.length - a.length).slice(0, 6).map(span =>
       actionButton('Read ' + hex(span.prg_offset) + ' · ' + span.length + ' B', benchTask('prg-status', async () => {
         $('prg-offset').value = hex(span.prg_offset);
