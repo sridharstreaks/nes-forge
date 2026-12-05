@@ -2,6 +2,9 @@
 
 const codeBench = {listing: null, input: null, cdl: null, plan: null};
 const diskBench = {data: null, name: '', image: null};
+const terrainBench = {revision: 0, trace: null, report: null, busy: false};
+let qualityRevision = 0;
+let qualityAudit = null;
 const hex = (n, width = 4) => n === null ? '—' : '$' + n.toString(16).toUpperCase().padStart(width, '0');
 const stem = name => filename(name.replace(/\.[^.]+$/, ''));
 
@@ -249,6 +252,154 @@ $('mesen-form').addEventListener('submit', benchTask('mesen-status', async event
   }
 }));
 click('mesen-export', () => download(stem(state.romName) + '-mesen.json', mesenReport));
+
+const qualityLabels = {
+  peak_sprites_per_scanline: 'Peak sprites per sampled scanline',
+  over_budget_frame_share: 'Sprite-enabled frames with more than eight sprites on a scanline',
+  solid_cell_share: 'Solid map cells',
+  spawns_per_screen_area: 'Spawn markers per screen area',
+  peak_spawn_markers_per_viewport: 'Peak spawn markers in a viewport',
+};
+const qualityValue = (name, value) => value === null ? 'unmeasured'
+  : name.endsWith('_share') ? (100 * value).toFixed(1) + '%' : String(value);
+
+document.addEventListener('forge-cartridge-loaded', () => {
+  qualityRevision++;
+  qualityAudit = null;
+  $('quality-form').reset();
+  $('quality-run').disabled = false;
+  $('quality-save').disabled = true;
+  $('quality-metrics').hidden = true;
+  note('quality-status', '');
+});
+
+$('quality-form').addEventListener('submit', benchTask('quality-status', async event => {
+  event.preventDefault();
+  const revision = ++qualityRevision;
+  const rom = state.rom;
+  const [traceFile] = $('quality-replay').files;
+  const [mapFile] = $('quality-map').files;
+  const baselineFiles = [...$('quality-baselines').files];
+  if (baselineFiles.length > 8) throw new Error('Choose up to eight original-stage audits.');
+  const first = Number($('quality-first').value);
+  const last = Number($('quality-last').value) || null;
+  const metrics = $('quality-metrics');
+  qualityAudit = null;
+  $('quality-run').disabled = true;
+  $('quality-save').disabled = true;
+  metrics.hidden = true;
+  note('quality-status', 'Measuring sprite pressure in Mesen…');
+  try {
+    const [trace, map, baselines] = await Promise.all([fileJSON(traceFile), mapFile ? fileJSON(mapFile) : null,
+      Promise.all(baselineFiles.map(fileJSON))]);
+    if (revision !== qualityRevision) return;
+    const audit = await api('audit-replay', {rom, trace, map, first_frame: first, last_frame: last});
+    if (revision !== qualityRevision) return;
+    qualityAudit = audit;
+    $('quality-save').disabled = false;
+    const values = {...audit.runtime, ...audit.map};
+    const summary = `Audited frames ${audit.first_frame}–${audit.last_frame}. ` +
+      `${audit.runtime.sprite_enabled_frames} frames sampled with sprites enabled.`;
+    const rows = Object.entries(qualityLabels).filter(([key]) => key in values).map(([metric, label]) =>
+      make('li', label + ' · ' + qualityValue(metric, values[metric])));
+    metrics.replaceChildren(...rows);
+    metrics.hidden = false;
+    note('quality-status', summary);
+    if (!baselines.length) return;
+    const comparison = await api('compare-audits', {candidate: audit, baselines});
+    if (revision !== qualityRevision) return;
+    audit.comparison = comparison;
+    metrics.replaceChildren(...comparison.metrics.map(row => {
+      const value = qualityValue(row.metric, row.candidate);
+      const reference = row.reference_count ? qualityValue(row.metric, row.reference_min) + '–' +
+        qualityValue(row.metric, row.reference_max) + ' across ' + row.reference_count + ' reference audits'
+        : 'reference unmeasured';
+      return make('li', qualityLabels[row.metric] + ' · ' + value + ' · ' + reference);
+    }));
+  } catch (error) {
+    if (revision === qualityRevision) throw error;
+  } finally {
+    if (revision === qualityRevision) $('quality-run').disabled = false;
+  }
+}));
+click('quality-save', () => download(stem(state.romName) + '-quality.json', qualityAudit));
+
+function terrainControls() {
+  $('terrain-verify').disabled = !terrainBench.report || !codeBench.plan || terrainBench.busy;
+  $('terrain-export').disabled = !terrainBench.report || terrainBench.busy;
+}
+
+document.addEventListener('forge-cartridge-loaded', () => {
+  terrainBench.revision++;
+  terrainBench.trace = terrainBench.report = null;
+  terrainBench.busy = false;
+  $('terrain-candidates').replaceChildren();
+  note('terrain-status', '');
+  terrainControls();
+});
+
+benchFile('terrain-replay', 'terrain-status', async file => {
+  const revision = ++terrainBench.revision;
+  terrainBench.trace = terrainBench.report = null;
+  terrainBench.busy = true;
+  terrainControls();
+  $('terrain-candidates').replaceChildren();
+  note('terrain-status', 'Looking for terrain data in Mesen…');
+  try {
+    const trace = await fileJSON(file);
+    if (revision !== terrainBench.revision) return;
+    const report = await api('find-terrain', {rom: state.rom, trace});
+    if (revision !== terrainBench.revision) return;
+    terrainBench.trace = trace;
+    terrainBench.report = report;
+    const count = report.candidates.length;
+    note('terrain-status', (count ? count + ' candidate ranges from frames ' + report.first_frame + '–' + report.last_frame + '.'
+      : 'No candidate ranges found. Try a replay with more gameplay.') + (report.capture_capped ? ' Capture limit reached.' : ''));
+    $('terrain-candidates').replaceChildren(...report.candidates.slice(0, 8).map(candidate => {
+      const row = make('li');
+      const label = 'PRG ' + hex(candidate.prg_offset) + ' · ' + candidate.length + ' bytes';
+      row.append(actionButton(label, benchTask('terrain-status', async () => {
+        $('prg-offset').value = hex(candidate.prg_offset);
+        $('prg-origin').value = '';
+        await readCode(linearInput());
+        $('prg-title').scrollIntoView({block: 'nearest'});
+      })), ' Reader ' + hex(candidate.reader_prg_offset));
+      return row;
+    }));
+  } catch (error) {
+    if (revision === terrainBench.revision) throw error;
+  } finally {
+    if (revision === terrainBench.revision) {
+      terrainBench.busy = false;
+      terrainControls();
+    }
+  }
+});
+
+click('terrain-verify', benchTask('terrain-status', async () => {
+  const revision = terrainBench.revision;
+  const plan = codeBench.plan;
+  terrainBench.busy = true;
+  terrainControls();
+  note('terrain-status', 'Replaying the original and edited ROMs…');
+  try {
+    const result = await api('verify-terrain', {rom: state.rom, trace: terrainBench.trace, plan});
+    if (revision !== terrainBench.revision) return;
+    terrainBench.report.verification = result;
+    note('terrain-status', result.first_difference
+      ? 'Background tile data changed at frame ' + result.first_difference.frame + ' in the edit test.'
+      : 'No background changes seen in the sampled frames.');
+  } catch (error) {
+    if (revision === terrainBench.revision) throw error;
+  } finally {
+    if (revision === terrainBench.revision) {
+      terrainBench.busy = false;
+      terrainControls();
+    }
+  }
+}));
+click('terrain-export', () => download(stem(state.romName) + '-terrain.json', terrainBench.report));
+
 click('walk-prg', benchTask('prg-status', () => readCode({mode: 'trace', count: 512})));
 click('next-prg', benchTask('prg-status', async () => {
   const next = codeBench.listing.next_offset;
@@ -268,6 +419,7 @@ click('export-prg', () => download(stem(state.romName) + '-prg.json', codeBench.
 function clearPrgEdits() {
   codeBench.editRevision = (codeBench.editRevision || 0) + 1;
   codeBench.plan = null;
+  terrainControls();
   $('edit-offset').value = '';
   $('edit-before').value = '';
   $('edit-after').value = '';
@@ -284,6 +436,7 @@ async function stagePrg(plan) {
   const result = await api('edit-prg', {rom, plan});
   if (rom !== state.rom || revision !== codeBench.editRevision) return;
   codeBench.plan = plan;
+  terrainControls();
   $('save-prg-plan').disabled = false;
   $('clear-prg-edits').disabled = false;
   note('prg-edit-summary', 'Staged ' + plan.edits.length + (plan.edits.length === 1 ? ' edit. ' : ' edits. ') +

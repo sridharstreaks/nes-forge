@@ -5,8 +5,8 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import adapters, ai, analysis_ai, build, fds, mesen, patches, prg, replay, rom, server
-from .adapters import chase, stallar
+from . import adapters, ai, analysis_ai, build, completion, discovery, fds, mesen, patches, prg, quality, replay, rom, server, terrain
+from .adapters import batman, chase, mitsume, stallar
 from .project import ForgeError, apply_plan
 
 
@@ -54,6 +54,10 @@ def cli():
         'disassemble': ('Decode a PRG region to JSON, optionally with a FCEUX CDL', ('rom', 'output')),
         'trace': ('Walk static NROM paths from interrupt vectors', ('rom', 'output')),
         'mesen-trace': ('Record CPU RAM and physical PRG access in Mesen', ('rom', 'output')),
+        'find-terrain': ('Rank candidate terrain data from a replay in Mesen', ('rom', 'trace', 'output')),
+        'verify-terrain': ('Compare background tiles after a controlled PRG edit', ('rom', 'trace', 'plan', 'output')),
+        'audit-replay': ('Measure NES sprite pressure and optional Tiled layout metrics', ('rom', 'trace', 'output')),
+        'compare-audits': ('Compare a candidate audit with original-stage references', ('candidate', 'output')),
         'explain-prg': ('Generate AI observations for a PRG listing', ('rom', 'brief', 'output')),
         'edit-prg': ('Apply length-preserving byte edits to a matching PRG', ('rom', 'plan', 'output')),
         'inspect-fds': ('List fwNES disk sides, file blocks and offsets', ('disk',)),
@@ -64,9 +68,14 @@ def cli():
         'adapters': ('List game adapters and their supported stages', ()),
         'identify-adapter': ('Match a cartridge to an adapter by SHA-256', ('rom',)),
         'verify-adapter': ('Verify a game adapter’s packaged patch and playthroughs', ()),
+        'review-adapter': ('Report level design findings and run shortcut checks', ()),
         'replay': ('Run a controller replay and check its RAM and PPU checkpoints', ('rom', 'trace')),
+        'discover': ('Search a ROM for a cold-boot-replayable checkpoint', ('rom', 'output')),
+        'complete-stage': ('Find and verify a completion replay for a supported ROM', ('rom', 'output')),
         'extend-chase': ('Build Chase with an appended stage and export its BPS patch', ('output',)),
         'extend-stallar': ('Append columns to Stallar’s opening from the released ROM', ('rom', 'output')),
+        'extend-mitsume': ('Insert an authored area into the supported Mitsume ROM', ('rom', 'output')),
+        'extend-batman': ('Insert Switchyard Relay and build its BPS patch', ('rom', 'output')),
     }
     for action, (help_text, positionals) in arguments.items():
         command = options.add_parser(action, help=help_text)
@@ -86,6 +95,17 @@ def cli():
     options.choices['trace'].add_argument('--count', type=integer, default=512)
     options.choices['mesen-trace'].add_argument('--spec', type=Path)
     options.choices['mesen-trace'].add_argument('--mesen', type=Path)
+    for action in ('find-terrain', 'verify-terrain', 'audit-replay'):
+        command = options.choices[action]
+        command.add_argument('--mesen', type=Path)
+        command.add_argument('--first-frame', type=int, default=1)
+        command.add_argument('--last-frame', type=int)
+    options.choices['audit-replay'].add_argument('--map', type=Path, dest='tiled')
+    options.choices['compare-audits'].add_argument('--baseline', type=Path, action='append', required=True)
+    options.choices['discover'].add_argument('--budget', type=int, default=discovery.DEFAULT_BUDGET)
+    options.choices['discover'].add_argument('--depth', type=int, default=discovery.DEFAULT_DEPTH)
+    options.choices['complete-stage'].add_argument('--profile', choices=completion.PROFILES, required=True)
+    options.choices['complete-stage'].add_argument('--budget', type=int, default=completion.DEFAULT_BUDGET)
     for action in ('extract-fds', 'replace-fds'):
         options.choices[action].add_argument('--side', type=integer, required=True)
         options.choices[action].add_argument('--index', type=integer, required=True)
@@ -94,8 +114,15 @@ def cli():
     options.choices['make-patch'].add_argument('--format', choices=['bps', 'ips'], default='bps')
     options.choices['extend-chase'].add_argument('--stage', type=Path, default=chase.STAGE)
     options.choices['extend-stallar'].add_argument('--stage', type=Path, default=stallar.STAGE)
+    options.choices['extend-mitsume'].add_argument('--stage', type=Path, default=mitsume.STAGE)
+    options.choices['extend-batman'].add_argument('--stage', type=Path, default=batman.STAGE)
     options.choices['verify-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
     options.choices['verify-adapter'].add_argument('--rom', type=Path)
+    options.choices['review-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
+    options.choices['review-adapter'].add_argument('--rom', type=Path, required=True)
+    options.choices['review-adapter'].add_argument('--stage', type=Path)
+    options.choices['review-adapter'].add_argument('--target', type=Path)
+    options.choices['review-adapter'].add_argument('--replay', type=Path)
     args = parser.parse_args()
 
     try:
@@ -134,6 +161,22 @@ def cli():
             case 'mesen-trace':
                 spec = replay.parse_trace(read_binary(args.spec, replay.MAX_TRACE)) if args.spec else {}
                 write_json(args.output, mesen.trace(read_binary(args.rom), spec, args.mesen))
+            case 'find-terrain' | 'verify-terrain':
+                source = read_binary(args.rom)
+                trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
+                frames = {'first_frame': args.first_frame, 'last_frame': args.last_frame}
+                if args.action == 'find-terrain':
+                    report = terrain.find(source, trace, args.mesen, **frames)
+                else:
+                    report = terrain.verify(source, trace, read_json(args.plan), args.mesen, **frames)
+                write_json(args.output, report)
+            case 'audit-replay':
+                trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
+                tiled = read_json(args.tiled) if args.tiled else None
+                write_json(args.output, quality.audit(read_binary(args.rom), trace, args.mesen,
+                                                      first_frame=args.first_frame, last_frame=args.last_frame, tiled=tiled))
+            case 'compare-audits':
+                write_json(args.output, quality.compare(read_json(args.candidate), [read_json(path) for path in args.baseline]))
             case 'edit-prg':
                 args.output.write_bytes(prg.edit(read_binary(args.rom), read_json(args.plan)))
             case 'inspect-fds':
@@ -156,9 +199,39 @@ def cli():
             case 'verify-adapter':
                 adapter = adapters.get(args.adapter)
                 print(emit_json(adapters.verify(adapter, read_binary(args.rom) if args.rom else None)), end='')
+            case 'review-adapter':
+                adapter = adapters.get(args.adapter)
+                description = adapter.describe()
+                if not description.get('stage_review'):
+                    raise ForgeError('Stage review is unavailable for this adapter.')
+                if args.replay and not args.target:
+                    raise ForgeError('Supply the patched cartridge with --target to review a replay.')
+                stage = read_json(args.stage) if args.stage else description['manifest']
+                report = adapter.review_map(stage, read_binary(args.rom))
+                if report is None:
+                    raise ForgeError('Map review is unavailable for this stage layout.')
+                result = {'sections': [{key: value for key, value in section.items()
+                                        if key not in ('image', 'collision')}
+                                       for section in report['sections']]}
+                if args.target:
+                    trace = replay.parse_trace(read_binary(args.replay, replay.MAX_TRACE)) if args.replay else None
+                    result['gameplay'] = adapter.review_play(read_binary(args.target), trace)
+                print(emit_json(result), end='')
             case 'replay':
                 trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
                 print(emit_json(replay.run(read_binary(args.rom), trace)), end='')
+            case 'discover' | 'complete-stage':
+                if args.rom.resolve() == args.output.resolve() or (
+                        args.output.exists() and args.rom.exists() and args.output.samefile(args.rom)):
+                    raise ForgeError('Choose a replay output path distinct from the input ROM.')
+                binary = read_binary(args.rom)
+                report = (discovery.run(binary, budget=args.budget, depth=args.depth) if args.action == 'discover'
+                          else completion.run(binary, args.profile, budget=args.budget))
+                trace = report.pop('replay')
+                if trace is not None:
+                    write_json(args.output, trace)
+                    report.update(replay_path=str(args.output), route_frames=trace['frames'])
+                print(emit_json(report), end='')
             case 'extend-chase':
                 print(emit_json(chase.extend(args.output, args.stage)), end='')
             case 'extend-stallar':
@@ -166,6 +239,23 @@ def cli():
                 args.output.mkdir(parents=True, exist_ok=True)
                 (args.output / 'Stallar-Extended.nes').write_bytes(target)
                 (args.output / 'Stallar-Extended.bps').write_bytes(patch)
+                write_json(args.output / 'build.json', report)
+                print(emit_json(report), end='')
+            case 'extend-mitsume':
+                _, target, patch, report = mitsume.build_extension(read_json(args.stage), read_binary(args.rom))
+                args.output.mkdir(parents=True, exist_ok=True)
+                (args.output / 'Mitsume-Extended.nes').write_bytes(target)
+                (args.output / 'Mitsume-Extended.bps').write_bytes(patch)
+                write_json(args.output / 'build.json', report)
+                print(emit_json(report), end='')
+            case 'extend-batman':
+                output = args.output / 'Batman-Extended.nes'
+                if output.resolve() == args.rom.resolve() or (output.exists() and output.samefile(args.rom)):
+                    raise ForgeError('Choose an output directory that preserves the original ROM.')
+                _, target, patch, report = batman.build_extension(read_json(args.stage), read_binary(args.rom))
+                args.output.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(target)
+                (args.output / 'Batman-Extended.bps').write_bytes(patch)
                 write_json(args.output / 'build.json', report)
                 print(emit_json(report), end='')
     except (OSError, ValueError, RecursionError) as error:

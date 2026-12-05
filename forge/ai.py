@@ -63,6 +63,29 @@ def configured_model():
     )
 
 
+def stage_prompt(adapter, brief):
+    if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 800:
+        raise ForgeError('Use an expansion brief of 1–800 characters.')
+    instruction = ('Design an original NES terrain layout within the provided limits. '
+                   'Use a title of up to 24 letters, digits and spaces. '
+                   'Return only one JSON object with title and map. '
+                   'The map contains one string per row. Use only the listed symbols.')
+    return [{'role': 'system', 'content': instruction},
+            {'role': 'user', 'content': json.dumps({'brief': brief.strip(), **adapter.planning_context()},
+                                                  separators=(',', ':'), ensure_ascii=False)}]
+
+
+def propose_stage(adapter, brief):
+    messages = stage_prompt(adapter, brief)
+    key, model = os.environ.get('OPENAI_API_KEY'), configured_model()
+    if not key or not model:
+        raise ForgeError('Configure the AI provider or copy the prompt and import the resulting stage file.')
+    try:
+        return adapter.validate(json.loads(complete(key, model, messages, max_tokens=512)))
+    except (ValueError, RecursionError) as error:
+        raise ForgeError(f'Stage draft needs a correction. {error}') from error
+
+
 def validated_proposal(prompt, context, brief, validate_result):
     if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 3000:
         raise ForgeError('The AI brief needs 1–3,000 characters.')
@@ -83,10 +106,10 @@ def validated_proposal(prompt, context, brief, validate_result):
     raise ForgeError(f'AI proposal failed validation after one retry. {messages[-1]["content"]}')
 
 
-def complete(key, model, messages):
+def complete(key, model, messages, *, max_tokens=6000):
     request = urllib.request.Request('https://api.openai.com/v1/chat/completions',
         data=json.dumps({'model': model, 'messages': messages, 'response_format': {'type': 'json_object'},
-                         'max_completion_tokens': 6000}).encode(),
+                         'max_completion_tokens': max_tokens}).encode(),
         headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(request, timeout=55) as response:

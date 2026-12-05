@@ -37,7 +37,7 @@ The `--stage` option accepts an edited copy of `cobalt-circuit.json`. Use `#` fo
 ## Record an edited stage in Studio
 
 1. In **Adapters**, edit the map or import `cobalt-crossing.json`, an alternate 80-gem layout.
-2. Select **Build extension**, then **Jump to Stage 6 & record**. Studio replays Stages 1–5 and checks the edited map and gem count at entry. Node.js and cc65 must be on PATH.
+2. Select **Build extension**, then **Play extension**. Studio replays Stages 1–5, checks the edited map and gem count at entry, and starts a recording. Node.js and cc65 must be on PATH.
 3. Play until **WELL DONE**. Select **Verify replay** to replay the combined run from power-on, then **Export replay JSON**. Save the exact built ROM with the recording.
 
 The jump and recorder use the original controller route and the validation checkpoints from the proof. The recording continues from the Stage 6 entry using your inputs. Verify an exported recording with `python3 -m forge replay BUILD.nes REPLAY.json`.

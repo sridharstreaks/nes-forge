@@ -196,5 +196,70 @@ canvas { image-rendering: pixelated; }
 .png-comparison figcaption { color: var(--soft); font-size: .8rem; margin-bottom: .35rem; }
 .png-comparison canvas { display: block; width: min(100%, 16rem); height: auto; background: var(--inset); }
 .adapter-map { width: min(100%, 21rem); font: 1rem/1.3 ui-monospace, monospace; white-space: pre; overflow-x: auto; }
+.adapter-map-wide { width: min(100%, 47rem); }
 #replay-results details { border-top: 1px solid var(--line); padding: .65rem 0; }
 #replay-results ul { margin: .5rem 0 0; padding-left: 1.4rem; color: var(--soft); }
+
+.adapter-review-map {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.adapter-review-image {
+  position: relative;
+  width: max-content;
+}
+
+.adapter-review-image img {
+  display: block;
+  max-width: none;
+  image-rendering: pixelated;
+}
+
+.adapter-review-image canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#adapter-workspace { max-width: 1080px; margin-inline: auto; }
+.game-hero {
+  display: grid;
+  align-items: start;
+  justify-items: start;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--panel);
+}
+.game-hero .button, .game-hero button, #game-actions button { min-height: 44px; }
+.game-result { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .25rem; }
+.game-preview-note { padding-inline: 1rem; }
+.game-preview-note:empty, #adapter-review .bench-note:empty, #adapter-review ul:empty { display: none; }
+#adapter-workspace details > summary { cursor: pointer; }
+#adapter-workspace .panel > summary { padding: .75rem 1rem; color: var(--text); font-weight: 670; }
+#adapter-workspace .panel[open] > summary { border-bottom: 1px solid var(--line); }
+#adapter-review label:has(input[type=checkbox]) { display: inline-flex; align-items: center; gap: .3rem; }
+#adapter-review input[type=checkbox] { width: auto; }
+#adapter-review ul { margin-block: 0; padding-left: 1.3rem; color: var(--soft); font-size: .84rem; }
+.review-save { justify-self: start; }
+.keyboard p { margin-top: .25rem; }
+.keyboard summary { cursor: pointer; }
+
+@media (max-width: 780px) {
+  .game-workbench .preview { grid-row: auto; }
+  .game-workbench:has(#game-preview:not([hidden])) .preview { grid-row: 1; }
+  .controller {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+  }
+  .dpad { grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); }
+  .dpad button { font-size: .9rem; }
+  .center-pad { grid-row: 2; grid-column: 1 / -1; justify-content: center; }
+  .center-pad button { min-height: 42px; padding-inline: .65rem; }
+  .face-pad button { width: 48px; min-height: 48px; }
+}

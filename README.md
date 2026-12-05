@@ -37,7 +37,7 @@ node third_party/nes-forge-extractor/extract-cartridge.cjs examples/cartridges/s
 
 ## Extend an external game
 
-streaksnes adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The streaksnes adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open **Adapters → Stage preview** and choose an original stage or **Stage 6 Cobalt Circuit**. Stage selection starts a Studio playtest from a checked controller replay and preserves the exported ROM’s original title screen. For an edited layout, select **Build extension → Jump to Stage 6 & record**. Clear the maze, wait for **WELL DONE**, then use **Verify replay → Export replay JSON**. Also export the extended ROM, since the replay is tied to its exact SHA-256.
+streaksnes adds **Cobalt Circuit**, an original sixth stage for Shiru's public-domain NES game *Chase*. The stage follows the game's visual style and gameplay rules. The streaksnes adapter builds the base game from its independent cc65 source tree, compiles the added stage and art, and produces a verified BPS patch. The packaged [proof and rebuild instructions](examples/chase/README.md) include both cartridges, the patch, and controller replays from the title screen. Open **Games → More game tools → Choose a starting stage** and choose an original stage or **Stage 6 Cobalt Circuit**. Stage selection starts a Studio playtest from a checked controller replay and preserves the exported ROM’s original title screen. For an edited layout, select **Build extension → Play extension**. Clear the maze, wait for **WELL DONE**, then use **Verify replay → Export replay JSON**. Also export the extended ROM, since the replay is tied to its exact SHA-256.
 
 ```sh
 python3 -m forge adapters
@@ -48,9 +48,39 @@ python3 -m forge replay examples/chase/proof/Chase-Cobalt-Circuit.nes examples/c
 
 Replay JSON contains `version`, `rom_sha256`, `frames`, ordered `inputs`, and ordered `checks`. The runner accepts v1 input pairs of `[frame, button]`, where `null` releases the button. Studio exports v2 input pairs of `[frame, mask]`. The mask replaces the held buttons and can encode simultaneous presses. Bits 0–7 map to A, B, Select, Start, Up, Down, Left, and Right, in that order. Each checkpoint has a `frame` and `label`, plus `memory` address/byte pairs, a `nametable_sha256` over the first PPU nametable’s 960 tile bytes, or a `frame_sha256` over the rendered 256 × 240 RGB pixels in row order. A checkpoint can combine these checks. Checkpoints run before the input at that frame. Frame hashes check the render produced by the preceding emulated frame. The runner uses the bundled JSNES emulator for supported iNES cartridges without trainers and binds every run to the original ROM bytes. Browse the [example trace](examples/chase/target-replay.json) for a complete run.
 
+## Discover routes from a ROM
+
+```sh
+python3 -m forge discover game.nes route.json --budget 32000 --depth 3600
+python3 -m forge replay game.nes route.json
+```
+
+Discovery runs locally with the bundled JSNES core and needs only the cartridge. It tries controller actions from saved checkpoints, compares them with idle branches, and verifies its best replayable candidate against a fresh boot. `--budget` caps frames spent searching, including idle branches. `--depth` caps the length of a candidate route. A verified candidate reproduces its recorded screens. The game’s room and stage boundaries still need to be identified from the gameplay evidence. Discovery writes no replay if it finds no verified candidate.
+
+## Generate a completion replay
+
+In a Moonwell Trials build, choose **Test extension** after building. Studio searches with the local emulator, verifies the resulting controller inputs from power-on, and passes the replay to the gameplay shortcut checks. Use **Save replay** to keep the verified inputs.
+
+```sh
+python3 -m forge complete-stage out/Mitsume-Extended.nes completion.json --profile mitsume
+python3 -m forge complete-stage examples/cartridges/signal-below.nes completion.json --profile signal
+```
+
+Completion profiles supply an entry, checkpoint conditions, and controller policies. The shared runner retries candidate policies from a checkpoint, counts all search frames against the budget, and verifies RAM and rendered frames on a fresh boot. The `mitsume` profile detects jump takeoffs from a Trials build’s terrain. The `signal` profile reads the active room grid to route between relay cores and exits in Forge v1 projects.
+
+`--budget` defaults to 24,000 search frames. If the run stops, the JSON report shows the current checkpoint and the best location reached. A replay file is written only for a verified clear. This search tests a bounded set of policies, so a stopped search leaves playability unresolved.
+
 ## Extend a ROM without its source
 
-Select **Adapters → Stallar** and open the exact 0.1.0 cartridge from the author's release. The mapper 4 adapter reads the packed level columns directly, appends **Ridge Crossing**, and exports a verified BPS patch. See the [Stallar build, replay, and tracing walkthrough](examples/stallar/README.md).
+In **Games**, open the supported Mitsume ga Tooru T-Eng1.01 ROM. Build **Moonwell Passage**, then jump to its opening or export the BPS patch. The extension has three eight-screen sections, a mid-stage air jump, and a courtyard boss with an east ward and a west ward. Studio can review native collision and enemy placement and replay common shortcuts against a tested clear. See the [Mitsume build instructions](examples/mitsume/README.md).
+
+In **Games**, open the exact Stallar 0.1.0 cartridge from the author's release. The mapper 4 adapter reads the packed level columns directly, appends **Ridge Crossing**, and exports a verified BPS patch. See the [Stallar build, replay, and tracing walkthrough](examples/stallar/README.md).
+
+In **Games**, open Batman: The Video Game (USA) and build **Switchyard Relay**. Eight new screens and nine native encounters play between the end of the original street and the next original area. **Play extension** starts at the new area's entrance. **Test extension** searches for a no-death route and replays it from power-on. **Edit stage → Plan with AI** prepares a brief and schema for an optional draft. Studio validates, patches, and tests locally. See the [Switchyard Relay build guide](examples/batman/README.md).
+
+For a custom Batman level, enter one brief and choose **Generate level**. Studio creates terrain, background patterns, and encounters, then verifies a clear and tests the opening wall-jump challenge before offering the BPS patch. The generator can use the configured model for one design call or run entirely locally. For an external assistant, open **Use another AI → Copy design prompt**. Give the prompt to the assistant, paste its JSON design into the same box, and choose **Generate level**. Both planners and directly supplied designs use the same revision-specific validation. The copied prompt contains the brief, supported mechanics, an example, and the schema. ROM bytes stay in Studio.
+
+The loopback `/api/expansion-prompt` route accepts a base64 `rom` and a `brief` and returns the prompt and schema. `/api/generate-expansion` accepts the same `rom` and either a prose brief, JSON text, or a design object as `brief`. Completed builds can export a `.tmj` Tiled map with separate room, decoration, solid-terrain, and enemy-spawn layers. This export shows geometry and pacing as editable annotations for inspection. It does not import edits or contain cartridge graphics.
 
 **ROM Lab → Mesen runtime trace** records CPU RAM samples and bank-resolved PRG access from an installed Mesen 2. Use built-in controls or import a JSON spec. This CLI example drives the controller and captures the new section loader.
 
@@ -61,6 +91,32 @@ python3 -m forge mesen-trace ROM.nes trace.json --spec examples/stallar/mesen-cr
 A trace spec accepts `first_frame`, `frames` (the last frame), `sample_every`, `watches` (internal CPU RAM addresses), and `inputs` (ordered frame/mask pairs in the replay v2 format). Mesen-host frame timing can differ from JSNES. The settings capture evidence in Mesen, while the shipped replay checks are verified in JSNES.
 
 For individual PRG reads, add `"prg_reads": {"offset": 4096, "length": 128, "limit": 256}` to the trace settings. The offset and length select physical PRG bytes. The optional limit caps the number of chronological records saved. Exported JSON includes the frame, value, file and CPU addresses, and the CPU PC at the time of each read. The PC can already point past the instruction's operands. The result gives the total hit count and marks truncated captures.
+
+### Find terrain from a replay
+
+In **ROM Lab → Mesen runtime trace → Find terrain from a replay**, open a version 2 replay for the current ROM. Studio ranks cartridge ranges read near bursts of nametable updates and excludes bytes Mesen's code/data log marks as code. Open a candidate in Program ROM, stage an edit, then use **Test staged edit** to compare nametable tile data during the same controller run. The reports distinguish physical PRG offsets from logical PPU addresses, which can include mirrored locations.
+
+```sh
+python3 -m forge discover game.nes route.json
+python3 -m forge find-terrain game.nes route.json candidates.json
+python3 -m forge verify-terrain game.nes route.json edit-plan.json comparison.json
+```
+
+Both terrain commands use Mesen 2 and accept `--mesen`, `--first-frame`, and `--last-frame`. Captures start from power-on and inspect up to 3,600 frames in the selected window. Rankings describe observed reads, including possible menus, graphics tables, and layout data. An edit comparison proves that sampled background tile data changed. Collision, playability, and level format need their own checks. Discovery, ranking, and comparison run locally without model calls.
+
+### Audit levels against the original ROM
+
+Open **ROM Lab → Mesen runtime trace → Audit level quality** with any NES ROM Mesen can run. Select a matching version 2 replay and a gameplay window up to 3,600 frames. Save audits from multiple representative original areas of the same ROM revision. Open the candidate ROM and its own replay, then attach the saved original audits to compare the measured ranges. The audit needs no game adapter and makes no model calls.
+
+```sh
+python3 -m forge audit-replay original.nes original-route.json original-audit.json --first-frame 1000
+python3 -m forge audit-replay extension.nes extension-route.json extension-audit.json --first-frame 1200 --map extension.tmj
+python3 -m forge compare-audits extension-audit.json comparison.json --baseline original-audit.json
+```
+
+An optional finite orthogonal Tiled map supplies static metrics. Mark solid terrain with the Studio export's **Solid terrain** layer or an uncompressed tile layer of that name. Use **Enemy spawns** for object placements. The report measures solid coverage, spawn density, and the maximum spawn markers in any 256 × 240 window. Add original maps with the same layer conventions to compare these metrics. Treat them as layout observations because activation and engine slot limits depend on the game.
+
+Runtime measurements sample primary OAM in Mesen and track mid-frame changes to sprite enable and sprite size at scanline boundaries. They report the maximum projected sprites per scanline, the proportion of sprite-enabled frames above eight sprites on a scanline, and the first 24 affected frames. The estimate does not measure pixel visibility or track changes to OAM within an enabled scanline. Select similar gameplay windows and prefer several reference areas. A difference is a review finding, and a result within the sampled range neither proves parity nor rules out softlocks. Damage timing and collision reachability require game-specific evidence.
 
 To see what led to a RAM change, enter **RAM write addresses** in Studio or add `"ram_writes": {"addresses": [125, 1533], "limit": 32, "reads": 12, "lookback_frames": 2}` to a trace spec. Addresses in JSON are decimal and the three other fields are optional. The report includes changes to the selected RAM bytes, the old and new values, the last executed instruction's CPU and physical PRG addresses, and the most recent PRG reads preceding each write. Studio displays these reads under the corresponding write. The report counts all matching changes within the selected window and records up to `limit`. Reads provide context for investigating where a value came from. Use a focused frame window and verify the candidate data by replaying a controlled edit.
 
@@ -160,3 +216,15 @@ A new engine or authorized existing title can be supported through a game-specif
 - [NESdev NROM cartridge documentation](https://www.nesdev.org/wiki/NROM)
 - [BPS format specification](https://floating.muncher.se/byuu/bps/bps_spec.html)
 - [JSNES 1.2.1](https://www.npmjs.com/package/jsnes/v/1.2.1), Apache-2.0. Its distribution and license are included under `web/vendor`.
+
+## Browser smoke test
+
+The browser test starts a local Studio instance. It checks the mobile-width Games screen, touch controls, the bundled game's completion test, and the actions shown for a ROM without a game profile. Optionally pass the supported Mitsume T-Eng1.01 ROM to also test extension building, patch download, and the completion review.
+
+```sh
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node tools/browser-smoke.cjs
+node tools/browser-smoke.cjs /path/to/mitsume-original.nes
+node tools/browser-smoke.cjs --batman /path/to/batman-usa.nes
+```

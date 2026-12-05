@@ -182,6 +182,27 @@ def trace(binary, spec, program=None):
     first, last, every, watches, inputs = specification(spec)
     capture = read_window(spec, cart.prg_bytes)
     write_capture = write_window(spec)
+    config_lines = [
+        f'local firstFrame, lastFrame, sampleEvery = {first}, {last}, {every}',
+        'local watches = {' + ','.join(map(str, watches)) + '}',
+        'local inputs = ' + lua_inputs(inputs),
+        'local capture = ' + ('{%d,%d,%d}' % capture if capture is not None else 'nil'),
+    ]
+    if write_capture is None:
+        config_lines.append('local writeCapture = nil')
+    else:
+        addresses, limit, size, lookback = write_capture
+        address_list = ','.join(map(str, addresses))
+        config_lines.append(f'local writeCapture = {{ {{{address_list}}}, {limit}, {size}, {lookback} }}')
+    output = run_script(binary, '\n'.join(config_lines) + '\n' + SCRIPT.read_text(encoding='utf-8'), program)
+    return parse_output(output, cart, first, last, every, watches, capture, write_capture)
+
+
+def lua_inputs(inputs):
+    return '{' + ','.join('{%d,%d}' % tuple(event) for event in inputs) + '}'
+
+
+def run_script(binary, source, program=None):
     mesen = shutil.which(str(program)) if program is not None else executable()
     if not mesen:
         raise ForgeError('Install Mesen 2 and set STREAKSNES_MESEN to its executable, or put Mesen on PATH.')
@@ -204,19 +225,7 @@ def trace(binary, spec, program=None):
         cartridge = folder / 'game.nes'
         script = folder / 'trace.lua'
         cartridge.write_bytes(binary)
-        config_lines = [
-            f'local firstFrame, lastFrame, sampleEvery = {first}, {last}, {every}',
-            'local watches = {' + ','.join(map(str, watches)) + '}',
-            'local inputs = {' + ','.join('{%d,%d}' % tuple(event) for event in inputs) + '}',
-            'local capture = ' + ('{%d,%d,%d}' % capture if capture is not None else 'nil'),
-        ]
-        if write_capture is None:
-            config_lines.append('local writeCapture = nil')
-        else:
-            addresses, limit, size, lookback = write_capture
-            address_list = ','.join(map(str, addresses))
-            config_lines.append(f'local writeCapture = {{ {{{address_list}}}, {limit}, {size}, {lookback} }}')
-        script.write_text('\n'.join(config_lines) + '\n' + SCRIPT.read_text(encoding='utf-8'), encoding='utf-8')
+        script.write_text(source, encoding='utf-8')
         command = [str(mesen), '--testrunner', '--enableStdout', '--timeout=35',
                    str(cartridge), str(script)]
         try:
@@ -229,4 +238,4 @@ def trace(binary, spec, program=None):
     if result.returncode:
         message = next((line for line in result.stderr.splitlines() if line.strip()), '')
         raise ForgeError(f'Mesen trace failed (exit {result.returncode}). {message}'.strip())
-    return parse_output(result.stdout, cart, first, last, every, watches, capture, write_capture)
+    return result.stdout

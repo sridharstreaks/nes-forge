@@ -10,6 +10,7 @@ from . import rom
 from .project import ForgeError
 
 RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'replay.cjs'
+REVIEW_RUNNER = RUNNER.with_name('review.cjs')
 MAX_TRACE = 1024 * 1024
 BUTTON_MASK = {button: 1 << bit for bit, button in enumerate(('A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT'))}
 
@@ -20,7 +21,7 @@ def parse_trace(raw):
     return json.loads(raw)
 
 
-def run(binary, trace, *, stop_at=None):
+def run(binary, trace, *, stop_at=None, review=None):
     cartridge = rom.inspect(binary)
     if cartridge.has_trainer or cartridge.format == 'NES 2.0':
         raise ForgeError('JSNES replay requires an iNES cartridge without a trainer.')
@@ -37,13 +38,20 @@ def run(binary, trace, *, stop_at=None):
         trace_path = Path(directory) / 'replay.json'
         cartridge_path.write_bytes(binary)
         trace_path.write_bytes(data)
-        command = [node, str(RUNNER), str(cartridge_path), str(trace_path)]
+        runner = REVIEW_RUNNER if review is not None else RUNNER
+        command = [node, str(runner), str(cartridge_path), str(trace_path)]
+        limit = 45
+        if review is not None:
+            profile = Path(directory) / 'review.json'
+            profile.write_text(json.dumps(review), encoding='utf-8')
+            command.append(str(profile))
+            limit = 120
         if stop_at is not None:
             command.extend(['--until', str(stop_at)])
         try:
-            completed = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=limit, check=False)
         except subprocess.TimeoutExpired as error:
-            raise ForgeError('Replay exceeded the 45-second run limit.') from error
+            raise ForgeError(f'Replay exceeded the {limit}-second run limit.') from error
         except OSError as error:
             raise ForgeError(f'Could not start the replay runner. {error}') from error
     if completed.returncode:

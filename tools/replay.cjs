@@ -74,6 +74,15 @@ function emulatorROM(rom) {
     '\0'.repeat(8) + rom.subarray(16).toString('latin1');
 }
 
+function setButtons(nes, previous, next) {
+  for (const [index, button] of buttons.entries()) {
+    const bit = 1 << index;
+    if ((next ^ previous) & bit) {
+      nes[next & bit ? 'buttonDown' : 'buttonUp'](1, Controller['BUTTON_' + button]);
+    }
+  }
+}
+
 function replay(rom, trace, callbacks = {}) {
   validateTrace(trace);
   const digest = sha256(rom);
@@ -104,6 +113,7 @@ function replay(rom, trace, callbacks = {}) {
   let check = 0;
   let pressed = 0;
   for (let frame = 0; frame <= frames; frame++) {
+    callbacks.onStep?.(frame, nes);
     while (trace.checks[check]?.frame === frame) {
       const event = trace.checks[check++];
       for (const [address, expected] of event.memory || []) {
@@ -124,12 +134,7 @@ function replay(rom, trace, callbacks = {}) {
     while (trace.inputs[input]?.[0] === frame) {
       const [, value] = trace.inputs[input++];
       const next = trace.version === 2 ? value : (value === null ? 0 : 1 << buttons.indexOf(value));
-      for (let i = 0; i < buttons.length; i++) {
-        const bit = 1 << i;
-        if ((next ^ pressed) & bit) {
-          nes[next & bit ? 'buttonDown' : 'buttonUp'](1, Controller['BUTTON_' + buttons[i]]);
-        }
-      }
+      setButtons(nes, pressed, next);
       pressed = next;
     }
     if (frame < frames) {
@@ -161,4 +166,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {replay};
+module.exports = {emulatorROM, frameHash, replay, setButtons};

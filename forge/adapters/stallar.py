@@ -141,7 +141,7 @@ def proof_receipt():
     return {'base_sha256': BASE_SHA256, 'target_sha256': TARGET_SHA256}
 
 
-def preview_plan(sha256):
+def preview_plan(sha256, stage=None):
     if sha256 != TARGET_SHA256:
         return None
     trace = proof_trace('target')

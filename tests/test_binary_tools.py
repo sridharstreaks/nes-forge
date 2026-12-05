@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from forge import mesen, rom
+from forge import mesen, rom, terrain
 from forge.adapters import chase, stallar
 from forge.project import ForgeError
 
@@ -80,3 +80,30 @@ class MesenFormatTest(unittest.TestCase):
     def test_trace_rejects_inputs_outside_the_frame_window(self):
         with self.assertRaisesRegex(ForgeError, 'increasing controller frames'):
             mesen.specification({'frames': 6, 'inputs': [[6, 8]]})
+
+
+class TerrainEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.cart = rom.inspect(chase.proof_binary('base'))
+
+    def test_ranking_uses_physical_readers_and_background_windows(self):
+        reads = {(12, offset): (1, 0) for offset in range(100, 104)}
+        reads.update({(10, offset): (1, 2) for offset in range(90, 100)})
+        self.assertEqual([(entry['prg_offset'], entry['length'], entry['file_offset'])
+                          for entry in terrain.rank_candidates(reads, self.cart)],
+                         [(100, 4, self.cart.prg_offset + 100), (90, 10, self.cart.prg_offset + 90)])
+
+    def test_terrain_replay_is_bound_to_the_cartridge_and_capture_end(self):
+        trace = {'version': 2, 'rom_sha256': self.cart.sha256, 'frames': 100,
+                 'inputs': [[0, 8], [40, 0], [90, 128]]}
+        window = terrain.replay_window(self.cart, trace, 5, 20)
+        self.assertEqual((window.frames, window.inputs), ([12, 20], [[0, 8]]))
+        with self.assertRaisesRegex(ForgeError, 'SHA-256 mismatch'):
+            terrain.replay_window(self.cart, {**trace, 'rom_sha256': 'other'}, 1, None)
+
+    def test_comparison_uses_logical_nametable_addresses(self):
+        original = bytes(4 * terrain.TILES_PER_PAGE)
+        edited = bytearray(original)
+        edited[terrain.TILES_PER_PAGE + 5] = 1
+        self.assertEqual(terrain.compare_samples({8: original, 16: original}, {8: original, 16: edited}), [
+            {'frame': 16, 'changed_addresses': 1, 'sample_ppu_addresses': [0x2405]}])

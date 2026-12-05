@@ -51,7 +51,7 @@ class ChaseRecording {
     if (frame > maxReplayFrames) {
       if (this.digesting) return;
       stopRecording();
-      recordingNote('Recording reached the replay frame limit. Jump to Stage 6 to try again.', true);
+      recordingNote('Recording reached its time limit. Play the extension to try again.', true);
       return;
     }
     if (this.clear === null && matchesMemory(nes, this.plan.clear.memory)) {
@@ -60,7 +60,7 @@ class ChaseRecording {
     }
     if (!this.clear && nes.cpu.mem[this.plan.lives_address] === 0) {
       stopRecording();
-      recordingNote('Out of lives. Jump to Stage 6 to start another run.', true);
+      recordingNote('Out of lives. Play the extension to start another run.', true);
       return;
     }
     if (this.clear && !this.digesting && matchesMemory(nes, this.plan.ending.memory)) {
@@ -106,7 +106,8 @@ async function startRecording(build, name) {
   startingRecording = true;
   const adapter = adapterState.selected;
   updateRecordingControls();
-  recordingNote('Replaying the original stages and checking the edited Stage 6…');
+  $('game-preview').hidden = false;
+  $('adapter-preview-status').textContent = 'Opening the extension…';
   $('adapter-preview-heading').scrollIntoView({block: 'nearest'});
   try {
     const {snapshot} = await api('replay-preview', {rom: build.rom, trace: build.recording.prefix});
@@ -129,7 +130,7 @@ async function startRecording(build, name) {
 
 click('recording-cancel', () => {
   stopRecording();
-  recordingNote('Recording discarded. Jump to Stage 6 to start another run.');
+  recordingNote('Recording discarded. Play the extension to start another run.');
 });
 click('recording-verify', async () => {
   const recording = finishedRecording;

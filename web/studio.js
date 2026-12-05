@@ -13,7 +13,7 @@ const tiles = {
   '*': ['Core', '◆'], D: ['Exit', '▣'], X: ['Hazard', '×'],
 };
 const state = {project: null, selected: 0, brush: '#', base: null, build: null, review: null,
-  tab: 'project', cartridge: null, rom: null, romName: '', start: 0, page: [], tile: 0, ink: 3, edits: new Map()};
+  tab: 'adapter', cartridge: null, rom: null, romName: '', start: 0, page: [], tile: 0, ink: 3, edits: new Map()};
 const defaultPixelColors = ['#171825', '#5a5270', '#b07d97', '#ffbb9c'];
 let pixelColors = defaultPixelColors;
 
@@ -269,7 +269,7 @@ const adapterPlayer = new Playtest('adapter-player', (label, error) => {
   if (error) $('adapter-preview-status').textContent = 'Emulator: ' + error.message;
 });
 const players = {project: projectPlayer, rom: romPlayer, adapter: adapterPlayer};
-projectPlayer.visible = true;
+adapterPlayer.visible = true;
 
 function frame(now) {
   for (const player of Object.values(players)) player.tick(now);
@@ -311,7 +311,10 @@ function tab(name) {
     player.visible = name === id;
   }
 }
-click('show-project', () => tab('project'));
+click('show-project', () => {
+  tab('project');
+  if (state.project && !state.build) task('project', buildProject)();
+});
 click('show-rom', () => tab('rom'));
 click('show-disk', () => tab('disk'));
 click('show-adapter', () => tab('adapter'));
@@ -615,11 +618,14 @@ function labPreview(rom, message) {
     return;
   }
   if (message) status('rom', message);
-  // JSNES 1.2.1 drops the upper mapper bits when bytes 8–15 are nonzero.
-  // Normalize the emulator copy to the inspected mapper and retain all original export bytes.
+  romPlayer.load(playableROM(rom, state.cartridge));
+}
+
+function playableROM(rom, {mapper}) {
+  // Normalize the JSNES copy without changing the original export bytes.
   const data = atob(rom);
   const header = data.slice(0, 7) + String.fromCharCode(mapper & 0xF0) + '\0'.repeat(8);
-  romPlayer.load(btoa(header + data.slice(16)));
+  return btoa(header + data.slice(16));
 }
 
 function tilePixels(index) {
@@ -824,6 +830,8 @@ task('project', async () => {
   $('provider').title = ai ? 'OpenAI proposal generation is configured.' : 'Set OPENAI_API_KEY and STREAKSNES_MODEL. Example and imported plans work offline.';
   $('propose').disabled = !ai;
   $('propose-tile').disabled = !ai;
-  setProject(project);
-  await buildProject();
+  if (!state.project) {
+    setProject(project);
+    if (state.tab === 'project') await buildProject();
+  }
 })();

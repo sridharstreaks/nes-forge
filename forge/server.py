@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import webbrowser
 
-from . import adapters, ai, analysis_ai, bps, build, fds, ips, mesen, patches, prg, replay, rom
+from . import adapters, ai, analysis_ai, bps, build, completion, fds, generation, ips, mesen, patches, prg, quality, replay, rom, terrain
 from .project import ForgeError, apply_plan
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +92,15 @@ def handle(path, data):
         return binary_edit_result(binary, prg.edit(binary, data['plan']))
     if path == '/api/mesen-trace':
         return mesen.trace(decode(data['rom']), data['spec'])
+    if path == '/api/find-terrain':
+        return terrain.find(decode(data['rom']), data['trace'])
+    if path == '/api/verify-terrain':
+        return terrain.verify(decode(data['rom']), data['trace'], data['plan'])
+    if path == '/api/audit-replay':
+        return quality.audit(decode(data['rom']), data['trace'], first_frame=data.get('first_frame', 1),
+                             last_frame=data.get('last_frame'), tiled=data.get('map'))
+    if path == '/api/compare-audits':
+        return quality.compare(data['candidate'], data['baselines'])
     if path == '/api/read-chr':
         return {'chr': encode(rom.raw_chr(decode(data['rom']), data['start'], data['count']))}
     if path == '/api/write-chr':
@@ -108,22 +117,77 @@ def handle(path, data):
         return binary_edit_result(binary, updated, 'disk')
     if path == '/api/identify-adapter':
         return adapters.identify(decode(data['rom']))
+    if path == '/api/open-game':
+        binary = decode(data['rom'])
+        cartridge = rom.inspect(binary)
+        match = adapters.identify(binary)
+        project = None
+        if not match['adapter']:
+            try:
+                project = build.reopen(binary)
+            except ForgeError:
+                pass
+        return {'cartridge': asdict(cartridge), 'match': match, 'project': project}
+    if path == '/api/game-example':
+        adapter = adapters.get(data['adapter'])
+        if adapter.describe().get('rom_required'):
+            raise ForgeError('Open the original ROM to use this game.')
+        return {'rom': encode(adapter.proof_binary('base'))}
+    if path == '/api/game-test':
+        return completion.run(decode(data['rom']), 'signal')
+    if path == '/api/expansion-prompt':
+        return generation.prompt(decode(data['rom']), data['brief'])
+    if path == '/api/generate-expansion':
+        stage, base, target, patch, report, tested = generation.generate(decode(data['rom']), data['brief'])
+        adapter = adapters.get(adapters.identify(base)['adapter'])
+        return {'stage': stage, 'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
+                'preview': adapter.preview_plan(report['target_sha256'], stage=stage), 'completion_available': True,
+                'verification': tested, 'tiled_map': adapter.tiled_map(stage) if hasattr(adapter, 'tiled_map') else None}
     if path == '/api/adapter-stage':
         return {'stage': adapters.get(data['adapter']).validate(data['stage'])}
+    if path in ('/api/adapter-stage-prompt', '/api/adapter-propose-stage'):
+        adapter = adapters.get(data['adapter'])
+        if not adapter.describe().get('planning_brief'):
+            raise ForgeError('Stage drafting is unavailable for this game.')
+        if path == '/api/adapter-stage-prompt':
+            messages = ai.stage_prompt(adapter, data['brief'])
+            return {'prompt': '\n\n'.join(message['content'] for message in messages)}
+        return {'stage': ai.propose_stage(adapter, data['brief'])}
+    if path in ('/api/adapter-map-review', '/api/adapter-play-review'):
+        adapter = adapters.get(data['adapter'])
+        if not adapter.describe().get('stage_review'):
+            raise ForgeError('Stage review is unavailable for this adapter.')
+        binary = decode(data['rom'])
+        if path == '/api/adapter-map-review':
+            return {'review': adapter.review_map(data['stage'], binary)}
+        return adapter.review_play(binary, data.get('trace'))
+    if path == '/api/adapter-complete':
+        adapter = adapters.get(data['adapter'])
+        profile = adapter.describe().get('completion_profile')
+        if not profile:
+            raise ForgeError('Completion search is unavailable for this adapter.')
+        return completion.run(decode(data['rom']), profile)
     if path == '/api/adapter-build':
         adapter = adapters.get(data['adapter'])
+        description = adapter.describe()
         stage = data['stage']
-        if adapter is adapters.stallar:
+        if description.get('rom_required'):
             base, target, patch, report = adapter.build_extension(stage, decode(data['rom']))
-            return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
-                    'preview': adapter.preview_plan(report['target_sha256'])}
+            result = {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
+                      'preview': adapter.preview_plan(report['target_sha256'], stage=stage)}
+            if description.get('stage_review'):
+                result['review'] = adapter.review_map(stage, base)
+                result['review_replay_available'] = adapter.has_review_replay(report['target_sha256'])
+            if description.get('completion_profile'):
+                result['completion_available'] = adapter.supports_completion(stage)
+            return result
         base, target, patch, report = adapter.build_extension(stage)
         return {'base': encode(base), 'rom': encode(target), 'patch': encode(patch), 'report': report,
                 'recording': adapter.recording_plan(stage, report)}
     if path == '/api/adapter-preview':
         adapter = adapters.get(data['adapter'])
-        if adapter is adapters.stallar:
-            raise ForgeError('Open a Stallar build and play it from the title.')
+        if adapter.describe().get('rom_required'):
+            raise ForgeError('Build the extension to preview it.')
         binary, result = adapter.preview_stage(data['variant'], data['stage'])
         return {'rom': encode(binary), **result}
     if path == '/api/adapter-verify':
@@ -171,6 +235,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                         'ai': bool(os.getenv('OPENAI_API_KEY') and ai.configured_model())})
         elif self.path == '/api/demo-fds':
             self.reply({'disk': encode((SAMPLE / 'cartridges' / 'forge-data-demo.fds').read_bytes())})
+        elif self.path == '/api/game-demo':
+            self.reply({'rom': encode((SAMPLE / 'cartridges' / 'signal-below.nes').read_bytes())})
         elif self.path == '/api/adapters':
             self.reply({'adapters': adapters.catalog()})
         elif self.path in ASSETS:
