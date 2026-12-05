@@ -2,16 +2,16 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
 
 from .. import bps, patches, prg, replay, rom
 from ..project import ForgeError, fields
+from ..resources import ROOT
 from . import batman_art, batman_design, batman_relay
 
 NAME = 'Batman: The Video Game'
-EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'batman'
+EXAMPLE = ROOT / 'examples' / 'batman'
 STAGE = batman_relay.STAGE
 BASE_SHA256 = 'b309ba13d978ce2cc12bc0878886cc1560b8eacbff55015e56aa7f3609f8cfec'
 TARGET_SHA256 = 'f21bca79337452869cd9a617fc6922b90de0be64dc38adf4b30beee81d3173b6'

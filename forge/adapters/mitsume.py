@@ -2,16 +2,16 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
 
 from .. import bps, patches, prg, replay, rom
 from ..project import ForgeError, fields
+from ..resources import ROOT
 from . import mitsume_art, mitsume_review
 
 NAME = 'Mitsume ga Tooru'
-EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'mitsume'
+EXAMPLE = ROOT / 'examples' / 'mitsume'
 STAGE = EXAMPLE / 'moonwell-trials.json'
 BASE_SHA256 = '940c816e467632a0df76606825dc57465063dffa94c6182b65eb92ebfbbdeaa9'
 TARGET_SHA256 = '2aef63b73473fb284ce6e18332617220c2c87eb3107da1434efabfad9b7077e7'

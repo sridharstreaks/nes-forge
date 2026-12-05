@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import adapters, ai, analysis_ai, build, completion, discovery, embedded, fds, mesen, movies, patches, prg, quality, replay, rom, server, terrain
+from . import adapters, ai, analysis_ai, asm, bps, build, completion, discovery, embedded, fds, host_analysis, mesen, movies, patches, prg, quality, replay, rom, scene_mapper, server, terrain, uxrom
 from .adapters import batman, chase, mitsume, stallar
 from .project import ForgeError, apply_plan
 
@@ -60,6 +60,9 @@ def cli():
         'compare-audits': ('Compare a candidate audit with original-stage references', ('candidate', 'output')),
         'explain-prg': ('Generate AI observations for a PRG listing', ('rom', 'brief', 'output')),
         'edit-prg': ('Apply length-preserving byte edits to a matching PRG', ('rom', 'plan', 'output')),
+        'assemble': ('Assemble official 6502 instructions into a raw binary', ('source', 'output')),
+        'scan-host': ('Find observed stage-transition calls and RAM use in Mesen', ('rom', 'trace', 'output')),
+        'install-scene': ('Build a BPS patch for a reviewed UxROM, MMC1 or MMC3 scene integration', ('rom', 'scene', 'profile', 'output')),
         'inspect-fds': ('List fwNES disk sides, file blocks and offsets', ('disk',)),
         'extract-fds': ('Extract one file payload from a disk side', ('disk', 'output')),
         'replace-fds': ('Replace a same-size file payload on a matching disk', ('disk', 'payload', 'output')),
@@ -76,7 +79,7 @@ def cli():
         'extend-stallar': ('Append columns to Stallar’s opening from the released ROM', ('rom', 'output')),
         'extend-mitsume': ('Insert an authored area into the supported Mitsume ROM', ('rom', 'output')),
         'extend-batman': ('Insert Switchyard Relay and build its BPS patch', ('rom', 'output')),
-        'prove-embedded': ('Build and verify the original UxROM embedded-stage demo', ('output',)),
+        'prove-embedded': ('Build and verify the original embedded-stage demo', ('output',)),
     }
     for action, (help_text, positionals) in arguments.items():
         command = options.add_parser(action, help=help_text)
@@ -96,7 +99,9 @@ def cli():
     options.choices['trace'].add_argument('--count', type=integer, default=512)
     options.choices['mesen-trace'].add_argument('--spec', type=Path)
     options.choices['mesen-trace'].add_argument('--mesen', type=Path)
-    for action in ('find-terrain', 'verify-terrain', 'audit-replay'):
+    options.choices['assemble'].add_argument('--origin', type=integer, default=0x8000)
+    options.choices['scan-host'].add_argument('--watch', type=integer, action='append', default=[])
+    for action in ('find-terrain', 'verify-terrain', 'audit-replay', 'scan-host'):
         command = options.choices[action]
         command.add_argument('--mesen', type=Path)
         command.add_argument('--first-frame', type=int, default=1)
@@ -120,6 +125,7 @@ def cli():
     options.choices['extend-batman'].add_argument('--stage', type=Path, default=batman.STAGE)
     options.choices['prove-embedded'].add_argument('--stage', type=Path, default=embedded.STAGE)
     options.choices['prove-embedded'].add_argument('--mesen', type=Path)
+    options.choices['prove-embedded'].add_argument('--mapper', type=int, choices=(1, 2, 4), default=2)
     options.choices['verify-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
     options.choices['verify-adapter'].add_argument('--rom', type=Path)
     options.choices['review-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
@@ -193,6 +199,26 @@ def cli():
                 write_json(args.output, quality.compare(read_json(args.candidate), [read_json(path) for path in args.baseline]))
             case 'edit-prg':
                 args.output.write_bytes(prg.edit(read_binary(args.rom), read_json(args.plan)))
+            case 'assemble':
+                source = read_binary(args.source, rom.MAX_ROM).decode('utf-8')
+                args.output.write_bytes(asm.assemble(source, origin=args.origin).code)
+            case 'scan-host':
+                trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
+                report = host_analysis.scan(read_binary(args.rom), trace, args.mesen, watches=args.watch,
+                                            first_frame=args.first_frame, last_frame=args.last_frame)
+                write_json(args.output, report)
+            case 'install-scene':
+                if any(args.output.resolve() == path.resolve()
+                       or (args.output.exists() and path.exists() and args.output.samefile(path))
+                       for path in (args.rom, args.scene, args.profile)):
+                    raise ForgeError('Choose a patch output path distinct from all inputs.')
+                source = read_binary(args.rom)
+                cart = rom.inspect(source)
+                target = scene_mapper.install(source, read_binary(args.scene, uxrom.BANK), read_json(args.profile))
+                patch = bps.create(source, target, append_from=cart.prg_offset + cart.chr_bytes)
+                if bps.apply(source, patch) != target:
+                    raise ForgeError('The scene patch did not reproduce the target.')
+                args.output.write_bytes(patch)
             case 'inspect-fds':
                 print(emit_json(asdict(fds.inspect(read_binary(args.disk)))), end='')
             case 'extract-fds':
@@ -273,7 +299,7 @@ def cli():
                 write_json(args.output / 'build.json', report)
                 print(emit_json(report), end='')
             case 'prove-embedded':
-                base, target, patch, baseline, extension, report = embedded.prove(read_json(args.stage), args.mesen)
+                base, target, patch, baseline, extension, report = embedded.prove(read_json(args.stage), args.mesen, mapper=args.mapper)
                 args.output.mkdir(parents=True, exist_ok=True)
                 (args.output / 'Signal-Depot.nes').write_bytes(base)
                 (args.output / 'Signal-Depot-Extended.nes').write_bytes(target)

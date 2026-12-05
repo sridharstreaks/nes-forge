@@ -1,18 +1,28 @@
-; Independent top-down scene entered at $8000 through the fixed bank.
-; The host reserves $00/$01/$03 as scratch and $0740–$0743 for the scene.
+; Independent top-down room called through the scene bank entry point.
+; The host reserves $00/$01/$03 as scratch and $0740–$0747 for the scene.
 scene = $0740
 position = $0741
 core = $0742
 cooldown = $0743
+room_id = $0744
+patrol_position = $0745
+patrol_direction = $0746
+patrol_clock = $0747
 entry:
     lda #1
     sta scene
     sta core
     lda #spawn
     sta position
+    lda #room_number
+    sta room_id
+    lda #patrol_left
+    sta patrol_position
     lda #0
     sta $2001
     sta cooldown
+    sta patrol_direction
+    sta patrol_clock
     lda #<stage_image
     sta $00
     lda #>stage_image
@@ -46,8 +56,15 @@ hide_sprites:
     jsr draw_player
     lda #$1e
     sta $2001
+wait_release:
+    jsr vblank
+    jsr controller
+    lda $03
+    and #$0f
+    bne wait_release
 stage_loop:
     jsr vblank
+    jsr move_patrol
     jsr controller
     lda cooldown
     beq move
@@ -59,7 +76,7 @@ move:
     bne directional
     jmp refresh
 directional:
-    lda #7
+    lda #4
     sta cooldown
     lda $03
     and #1
@@ -126,8 +143,38 @@ test_exit:
     sta scene
     rts
 refresh:
+    lda position
+    cmp patrol_position
+    bne redraw
+    lda #spawn
+    sta position
+redraw:
     jsr draw_player
     jmp stage_loop
+move_patrol:
+    lda patrol_position
+    cmp #$ff
+    beq patrol_done
+    inc patrol_clock
+    lda patrol_clock
+    and #$0f
+    bne patrol_done
+    lda patrol_direction
+    bne going_left
+    inc patrol_position
+    lda patrol_position
+    cmp #patrol_right
+    bne patrol_done
+    inc patrol_direction
+    rts
+going_left:
+    dec patrol_position
+    lda patrol_position
+    cmp #patrol_left
+    bne patrol_done
+    dec patrol_direction
+patrol_done:
+    rts
 draw_player:
     ldx #0
     stx $2003
@@ -140,4 +187,16 @@ draw_player:
     sta $2004
     lda player_x,y
     sta $2004
+    ldy patrol_position
+    cpy #$ff
+    beq sprites_done
+    lda player_y,y
+    sta $2004
+    lda #23
+    sta $2004
+    lda #1
+    sta $2004
+    lda player_x,y
+    sta $2004
+sprites_done:
     rts

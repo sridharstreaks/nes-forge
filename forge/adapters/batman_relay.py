@@ -1,13 +1,13 @@
 """Build the eight-screen Switchyard Relay insertion for the USA cartridge."""
 
 import hashlib
-from pathlib import Path
 import struct
 
 from .. import prg, rom
 from ..project import ForgeError
+from ..resources import ROOT
 
-EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'batman'
+EXAMPLE = ROOT / 'examples' / 'batman'
 STAGE = EXAMPLE / 'switchyard-relay.json'
 TARGET_SHA256 = '019f691940606873e834be6c8ffc1a6b07f7ea82ff40cf75b06ea05bbb8d64e3'
 ENGINE_SHA256 = '66fcecfafad7a969c574cf30cf89bf296fdaab581d026c13ab8542949155a63d'

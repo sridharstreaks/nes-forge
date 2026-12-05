@@ -147,6 +147,8 @@ The key stays in the local server process. **Generate plan** sends your brief an
 
 ## Command-line workflow for agents
 
+Run `python3 -m pip install .` to install the `streaksnes` command, including Studio and the sample assets. Node.js is used for JSNES replays. Install Mesen 2 separately for headless tracing.
+
 ```sh
 python3 -m forge build examples/signal-below.json signal.nes
 python3 -m forge reopen signal.nes recovered.json
@@ -163,7 +165,7 @@ The ZIP includes the built base cartridge and extension patch under `examples/ca
 
 ### Embedded-stage prototype
 
-`python3 -m forge prove-embedded output --mesen /path/to/Mesen` builds a playable original UxROM cartridge and a BPS patch that inserts **Relay Switchroom**. The command verifies entry, completion, and return to the host from cold boot in JSNES and Mesen before writing the results. See the [build guide and host requirements](examples/embedded/README.md).
+`python3 -m forge prove-embedded output --mesen /path/to/Mesen` builds a playable original cartridge and BPS patch that inserts **Relay Switchroom** and **Cooling Annex**. Use `--mapper 1` or `--mapper 4` for the MMC1 or MMC3 proof. The command verifies each room and return to the host from cold boot in JSNES and Mesen. **Find stage transitions** in ROM Lab collects the runtime evidence for reviewing another host. See the [build guide and host requirements](examples/embedded/README.md).
 
 ### Edit an existing build
 
@@ -233,6 +235,8 @@ A new engine or authorized existing title can be supported through a game-specif
 ## Browser smoke test
 
 The browser test starts a local Studio instance. It checks the mobile-width Games screen, touch controls, the bundled game's completion test, and the actions shown for a ROM without a game profile. Optionally pass the supported Mitsume T-Eng1.01 ROM to also test extension building, patch download, and the completion review.
+
+Run `node tools/browser-smoke.cjs --host output` with a UxROM proof directory and Mesen on PATH (or `STREAKSNES_MESEN`) to check the transition scanner, report export, and PRG navigation.
 
 ```sh
 npm install --no-save --no-package-lock playwright

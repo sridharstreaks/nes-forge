@@ -1,7 +1,7 @@
 """Bank layout and guarded call hooks for the prototype's UxROM cartridges."""
 
-from . import prg, rom
-from .project import ForgeError
+from . import asm, prg, rom
+from .project import ForgeError, fields
 
 BANK = 0x4000
 BANK_COUNTS = (2, 4, 8, 16)
@@ -9,9 +9,9 @@ BANK_COUNTS = (2, 4, 8, 16)
 
 def count(cart):
     banks = cart.prg_bytes // BANK
-    if (cart.mapper != 2 or cart.format != 'iNES' or cart.has_trainer or cart.chr_bytes
+    if (cart.mapper != 2 or cart.format != 'iNES' or cart.has_trainer
             or cart.trailing_bytes or banks not in BANK_COUNTS or cart.prg_bytes != banks * BANK):
-        raise ForgeError('Embedded stages require a clean iNES UxROM image with CHR RAM and 2, 4, 8 or 16 PRG banks.')
+        raise ForgeError('Embedded stages require a clean iNES UxROM image with 2, 4, 8 or 16 PRG banks.')
     return banks
 
 
@@ -37,29 +37,62 @@ def expand(binary, stage):
     original = prg.prg_bytes(binary, cart)
     # Keep the old fixed bank at its old selectable index and at the new fixed end.
     slack = (new_banks - old_banks - 1) * BANK
-    target = bytes(header) + original + stage.ljust(slack, b'\xff') + original[-BANK:]
+    target = bytes(header) + original + stage.ljust(slack, b'\xff') + original[-BANK:] + binary[cart.chr_offset:]
     return target, old_banks
 
 
-def install_call(binary, *, source_sha256, site, original, cave, trampoline):
+def bank_select_addresses(binary, cart, *, excluded=()):
+    """Find exact ROM bytes suitable for bus-conflict-safe writes in the fixed bank."""
+    limits = count(cart)
+    start = cart.prg_offset + address_to_offset(cart, 0xc000)
+    addresses = {}
+    for index, value in enumerate(binary[start:cart.chr_offset - 6]):
+        address = 0xc000 + index
+        if value < limits and value not in addresses and all(not low <= address < high for low, high in excluded):
+            addresses[value] = address
+    return addresses
+
+
+def install_scene(binary, program, profile):
+    """Install a reviewed fixed-bank call for an RTS-terminated scene at $8000."""
+    fields(profile, 'source_sha256 site original cave resume_bank', 'UxROM integration profile')
     cart = rom.inspect(binary)
-    if source_sha256 != cart.sha256:
-        raise ForgeError('The hook was reviewed for a different ROM revision.')
-    if not (0xc000 <= site <= 0xfff7 and 0xc000 <= original <= 0xfff9
-            and 1 <= len(trampoline) <= 256 and 0xc000 <= cave <= 0xfffa - len(trampoline)
-            and (site + 3 <= cave or cave + len(trampoline) <= site)
-            and not (site <= original < site + 3 or cave <= original < cave + len(trampoline))):
-        raise ForgeError('The reviewed call site, original call target and trampoline must be disjoint and outside the vectors.')
-    payload = prg.prg_bytes(binary, cart)
-    site_offset, cave_offset = (address_to_offset(cart, address) for address in (site, cave))
-    instruction = prg.decode(payload, cart.prg_offset, site_offset, site, 'reviewed call', 3)
-    if instruction.mnemonic != 'JSR' or instruction.size != 3 or instruction.target != original:
-        raise ForgeError('The reviewed hook site no longer contains its expected JSR.')
-    replacing = payload[cave_offset:cave_offset + len(trampoline)]
-    if replacing != b'\xff' * len(trampoline):
-        raise ForgeError('The reviewed trampoline space is occupied.')
-    return prg.edit(binary, {'source_sha256': source_sha256, 'edits': [
-        {'offset': site_offset, 'before': payload[site_offset:site_offset + 3].hex(),
-         'after': (b'\x20' + cave.to_bytes(2, 'little')).hex()},
-        {'offset': cave_offset, 'before': replacing.hex(), 'after': trampoline.hex()},
-    ]})
+    if profile['source_sha256'] != cart.sha256:
+        raise ForgeError('The integration profile was reviewed for a different ROM revision.')
+    resume, site, original, cave = (profile[key] for key in ('resume_bank', 'site', 'original', 'cave'))
+    if not (type(resume) is int and 0 <= resume < count(cart)
+            and all(type(address) is int and 0xc000 <= address < 0xfffa for address in (site, original, cave))):
+        raise ForgeError('The integration needs fixed-window addresses and a known original bank.')
+    expanded, stage_bank = expand(binary, program)
+    expanded_cart = rom.inspect(expanded)
+    selectors = bank_select_addresses(expanded, expanded_cart, excluded=((site, site + 3), (cave, cave + 256)))
+    if stage_bank not in selectors or resume not in selectors:
+        raise ForgeError('The fixed bank has no matching bus-conflict-safe selector bytes for this scene.')
+    trampoline = asm.assemble(f'''
+        php
+        pha
+        txa
+        pha
+        tya
+        pha
+        lda #{stage_bank}
+        sta ${selectors[stage_bank]:04x}
+        jsr $8000
+        lda #{resume}
+        sta ${selectors[resume]:04x}
+        pla
+        tay
+        pla
+        tax
+        pla
+        plp
+        jmp ${original:04x}
+    ''', origin=cave).code
+    return install_call(expanded, source_sha256=expanded_cart.sha256, site=site, original=original,
+                        cave=cave, trampoline=trampoline)
+
+
+def install_call(binary, *, source_sha256, site, original, cave, trampoline):
+    count(rom.inspect(binary))
+    return prg.install_fixed_call(binary, window=0xc000, source_sha256=source_sha256, site=site,
+                                  original=original, cave=cave, trampoline=trampoline)

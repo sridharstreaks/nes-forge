@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from forge import bps, embedded, rom, uxrom
+from forge import bps, embedded, replay, rom, scene_mapper, uxrom
 from forge.project import ForgeError
 
 
@@ -38,3 +38,37 @@ class EmbeddedStageTest(unittest.TestCase):
             uxrom.install_call(base, **{**options, 'cave': 0xfffa})
         with self.assertRaisesRegex(ForgeError, 'Signal Depot'):
             embedded.install(base[:-1] + bytes([base[-1] ^ 1]), json.loads(embedded.STAGE.read_bytes()))
+
+    def test_reviewed_installer_runs_two_rooms_on_each_supported_mapper(self):
+        project = json.loads(embedded.STAGE.read_bytes())
+        for mapper in (1, 2, 4):
+            with self.subTest(mapper=mapper):
+                base, _ = embedded.host(mapper)
+                target, patch, rooms = embedded.install(base, project)
+                self.assertEqual(len(rooms), 2)
+                self.assertEqual(bps.apply(base, patch), target)
+                self.assertEqual(rom.inspect(target).prg_bytes, 2 * rom.inspect(base).prg_bytes)
+                self.assertEqual(rom.inspect(target).mapper, mapper)
+                self.assertEqual(target[-6:], base[-6:])
+                baseline, extension = embedded.traces(base, target, rooms)
+                replay.run(base, baseline)
+                replay.run(target, extension)
+
+    def test_reviewed_chr_rom_integration_preserves_chr(self):
+        for mapper in (1, 2, 4):
+            with self.subTest(mapper=mapper):
+                base, symbols = embedded.host(mapper)
+                chr_rom = bytes(range(256)) * 32
+                # Validate the binary layout independently of the test scene's
+                # CHR-RAM renderer, which needs a different asset contract.
+                source = base[:5] + b'\x01' + base[6:] + chr_rom
+                cart = rom.inspect(source)
+                extra = {1: {'prg_ram_disabled': False}, 4: {'bank_select': 6}}
+                profile = {'source_sha256': cart.sha256, 'site': symbols['call_site'],
+                           'original': symbols['original_step'], 'cave': embedded.CAVE, 'resume_bank': 0,
+                           **extra.get(mapper, {})}
+                target = scene_mapper.install(source, b'\x60', profile)
+                expanded = rom.inspect(target)
+                self.assertEqual(target[expanded.chr_offset:], chr_rom)
+                self.assertEqual(target[expanded.prg_offset:expanded.prg_offset + cart.prg_bytes],
+                                 source[cart.prg_offset:cart.chr_offset])

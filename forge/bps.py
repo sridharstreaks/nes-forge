@@ -1,5 +1,6 @@
-"""BPS export and import, with optional source copying for expanded images."""
+"""BPS export and import, with source copying and run-length encoding."""
 
+import re
 import struct
 import zlib
 
@@ -20,54 +21,94 @@ def crc(data):
     return zlib.crc32(data)
 
 
+RUN = re.compile(rb'(.)\1{7,}', re.DOTALL)
+
+
+class Writer:
+    def __init__(self, target, actions):
+        self.target = target
+        self.actions = actions
+        self.source_cursor = 0
+        self.target_cursor = 0
+
+    def action(self, length, kind):
+        self.actions.extend(number(((length - 1) << 2) | kind))
+
+    def copy(self, length, kind, offset):
+        self.action(length, kind)
+        cursor = self.source_cursor if kind == 2 else self.target_cursor
+        distance = offset - cursor
+        self.actions.extend(number((abs(distance) << 1) | int(distance < 0)))
+        if kind == 2:
+            self.source_cursor = offset + length
+        else:
+            self.target_cursor = offset + length
+
+    def literal(self, start, end):
+        if start < end:
+            self.action(end - start, 1)
+            self.actions.extend(self.target[start:end])
+
+    def changed(self, start, end):
+        for match in RUN.finditer(self.target, start, end):
+            # Emit one seed byte. BPS TargetCopy can read the output of its
+            # own action, so copying from the seed repeats it across the run.
+            seed, finish = match.span()
+            if seed > 0 and self.target[seed - 1] == self.target[seed]:
+                seed -= 1
+            after_seed = seed + 1
+            self.literal(start, after_seed)
+            self.copy(finish - after_seed, 3, seed)
+            start = finish
+        self.literal(start, end)
+
+
 def create(source, target, *, append_from=None):
     if append_from is not None and (
             type(append_from) is not int or append_from < 0 or
             append_from + max(0, len(target) - len(source)) > len(source)):
         raise ForgeError('The copied extension must fit within the source image.')
     patch = bytearray(b'BPS1') + number(len(source)) + number(len(target)) + number(0)
-    end = len(target) if append_from is None else min(len(target), len(source))
+    writer = Writer(target, patch)
+    shared = min(len(source), len(target))
     position = 0
-    while position < end:
+    while position < shared:
         start = position
-        same = position < len(source) and source[position] == target[position]
+        same = source[position] == target[position]
         position += 1
-        while position < end and (position < len(source) and source[position] == target[position]) == same:
+        while position < shared and (source[position] == target[position]) == same:
             position += 1
-        patch.extend(number(((position - start - 1) << 2) | int(not same)))
-        if not same:
-            patch.extend(target[start:position])
-    if append_from is not None and position < len(target):
-        patch.extend(copy_extension(source, target, append_from, position))
+        if same:
+            writer.action(position - start, 0)
+        else:
+            writer.changed(start, position)
+
+    if append_from is None:
+        writer.changed(position, len(target))
+    else:
+        literal_start = position
+        for start, end in extension_matches(source, target, append_from, position):
+            writer.changed(literal_start, start)
+            writer.copy(end - start, 2, append_from + start - shared)
+            literal_start = end
+        writer.changed(literal_start, len(target))
     patch.extend(struct.pack('<II', crc(source), crc(target)))
     patch.extend(struct.pack('<I', crc(patch)))
     return bytes(patch)
 
 
-def copy_extension(source, target, source_start, target_start):
-    """Encode a suffix derived from a known contiguous part of the source."""
-    output = bytearray()
-    source_cursor = 0
-    reference = source[source_start:source_start + len(target) - target_start]
-    suffix = target[target_start:]
-    start = 0
-    while start < len(suffix):
-        same = suffix[start] == reference[start]
-        end = start + 1
-        while end < len(suffix) and (suffix[end] == reference[end]) == same:
-            end += 1
-        length = end - start
-        if same and length >= 4:
-            offset = source_start + start
-            distance = offset - source_cursor
-            output.extend(number(((length - 1) << 2) | 2))
-            output.extend(number((abs(distance) << 1) | int(distance < 0)))
-            source_cursor = offset + length
-        else:
-            output.extend(number(((length - 1) << 2) | 1))
-            output.extend(suffix[start:end])
-        start = end
-    return output
+def extension_matches(source, target, source_start, target_start):
+    """Yield runs worth copying from the caller's aligned source region."""
+    position = target_start
+    while position < len(target):
+        start = position
+        same = target[position] == source[source_start + position - target_start]
+        position += 1
+        while (position < len(target)
+               and (target[position] == source[source_start + position - target_start]) == same):
+            position += 1
+        if same and position - start >= 4:
+            yield start, position
 
 
 class Reader:

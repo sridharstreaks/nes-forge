@@ -2,16 +2,16 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
 import struct
 
 from .. import patches, replay, rom
 from ..project import ForgeError, fields
+from ..resources import ROOT
 
 NAME = 'Stallar'
-EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'stallar'
+EXAMPLE = ROOT / 'examples' / 'stallar'
 STAGE = EXAMPLE / 'ridge-crossing.json'
 BASE_SHA256 = 'b5584e142db178fc356b70d635cb290f250a85569461b5915969617740c551f0'
 TARGET_SHA256 = '883551188670aafeaa125714be9bfd170388c937b977fd6e4c5110893805af6b'
