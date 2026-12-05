@@ -6,13 +6,12 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import webbrowser
 
-from . import adapters, ai, analysis_ai, bps, build, completion, fds, generation, ips, mesen, patches, prg, quality, replay, rom, terrain
+from . import adapters, ai, analysis_ai, bps, build, completion, fds, generation, host_analysis, ips, mesen, patches, prg, quality, replay, rom, terrain
 from .project import ForgeError, apply_plan
+from .resources import ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
 ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     '/studio.css': ('studio.css', 'text/css; charset=utf-8'),
@@ -92,6 +91,9 @@ def handle(path, data):
         return binary_edit_result(binary, prg.edit(binary, data['plan']))
     if path == '/api/mesen-trace':
         return mesen.trace(decode(data['rom']), data['spec'])
+    if path == '/api/scan-host':
+        return host_analysis.scan(decode(data['rom']), data['trace'], first_frame=data.get('first_frame', 1),
+                                  last_frame=data.get('last_frame'), watches=data.get('watches', []))
     if path == '/api/find-terrain':
         return terrain.find(decode(data['rom']), data['trace'])
     if path == '/api/verify-terrain':

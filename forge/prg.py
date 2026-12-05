@@ -231,3 +231,28 @@ def edit(data, plan):
             raise ForgeError(f'Original bytes differ at PRG offset ${offset:06X}.')
         updated[start:end] = after
     return bytes(updated)
+
+
+def install_fixed_call(binary, *, window, source_sha256, site, original, cave, trampoline):
+    """Patch a reviewed JSR in the terminal fixed window of a supported mapper."""
+    cart = inspect(binary)
+    if source_sha256 != cart.sha256:
+        raise ForgeError('The hook was reviewed for a different ROM revision.')
+    if not (window <= site <= 0xfff7 and window <= original <= 0xfff9
+            and 1 <= len(trampoline) <= 256 and window <= cave <= 0xfffa - len(trampoline)
+            and (site + 3 <= cave or cave + len(trampoline) <= site)
+            and not (site <= original < site + 3 or cave <= original < cave + len(trampoline))):
+        raise ForgeError('The reviewed call site, original call target and trampoline must be disjoint and outside the vectors.')
+    payload = prg_bytes(binary, cart)
+    site_offset, cave_offset = (cart.prg_bytes - 0x10000 + address for address in (site, cave))
+    instruction = decode(payload, cart.prg_offset, site_offset, site, 'reviewed call', 3)
+    if instruction.mnemonic != 'JSR' or instruction.size != 3 or instruction.target != original:
+        raise ForgeError('The reviewed hook site no longer contains its expected JSR.')
+    replacing = payload[cave_offset:cave_offset + len(trampoline)]
+    if replacing != b'\xff' * len(trampoline):
+        raise ForgeError('The reviewed trampoline space is occupied.')
+    return edit(binary, {'source_sha256': source_sha256, 'edits': [
+        {'offset': site_offset, 'before': payload[site_offset:site_offset + 3].hex(),
+         'after': (b'\x20' + cave.to_bytes(2, 'little')).hex()},
+        {'offset': cave_offset, 'before': replacing.hex(), 'after': trampoline.hex()},
+    ]})

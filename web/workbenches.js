@@ -3,6 +3,8 @@
 const codeBench = {listing: null, input: null, cdl: null, plan: null};
 const diskBench = {data: null, name: '', image: null};
 const terrainBench = {revision: 0, trace: null, report: null, busy: false};
+let hostRevision = 0;
+let hostReport = null;
 let qualityRevision = 0;
 let qualityAudit = null;
 const hex = (n, width = 4) => n === null ? '—' : '$' + n.toString(16).toUpperCase().padStart(width, '0');
@@ -424,6 +426,57 @@ click('terrain-verify', benchTask('terrain-status', async () => {
   }
 }));
 click('terrain-export', () => download(stem(state.romName) + '-terrain.json', terrainBench.report));
+
+document.addEventListener('forge-cartridge-loaded', () => {
+  hostRevision++;
+  hostReport = null;
+  $('host-first').value = 1;
+  $('host-last').value = '';
+  $('host-watches').value = '';
+  $('host-export').disabled = true;
+  $('host-calls').replaceChildren();
+  note('host-status', '');
+});
+
+benchFile('host-replay', 'host-status', async file => {
+  const revision = ++hostRevision;
+  hostReport = null;
+  $('host-export').disabled = true;
+  $('host-calls').replaceChildren();
+  note('host-status', 'Looking for stage transitions in Mesen…');
+  try {
+    const watches = $('host-watches').value.split(',').filter(text => text.trim())
+      .map(text => parseHex(text, 'Stage RAM address'));
+    const trace = await fileJSON(file);
+    if (revision !== hostRevision) return;
+    const report = await api('scan-host', {rom: state.rom, trace, watches,
+      first_frame: Number($('host-first').value), last_frame: Number($('host-last').value) || null});
+    if (revision !== hostRevision) return;
+    hostReport = report;
+    $('host-export').disabled = false;
+    const count = report.candidates.length;
+    const message = count ? count + ' calls to review.' : 'No transition calls found in this replay window.';
+    note('host-status', message + ' ' + report.ram_bytes_observed + ' RAM bytes used in the replay window.' +
+      (report.capture_capped ? ' The capture limit was reached.' : ''));
+    $('host-calls').replaceChildren(...report.candidates.slice(0, 6).map(call => {
+      const row = make('li');
+      const action = actionButton(hex(call.cpu_address) + ' → ' + hex(call.target_cpu_address),
+        benchTask('host-status', async () => {
+          $('prg-offset').value = hex(call.prg_offset);
+          $('prg-origin').value = hex(call.cpu_address);
+          await readCode(linearInput());
+          $('prg-title').scrollIntoView({block: 'nearest'});
+        }));
+      row.append(action, ' Frame ' + call.first_call_frame + ' · ' + call.peak_ppu_data_writes +
+        ' PPU writes · ' + call.peak_watched_changes + ' watched RAM changes');
+      return row;
+    }));
+  } catch (error) {
+    if (revision === hostRevision) throw error;
+  }
+});
+
+click('host-export', () => download(stem(state.romName) + '-transitions.json', hostReport));
 
 click('walk-prg', benchTask('prg-status', () => readCode({mode: 'trace', count: 512})));
 click('next-prg', benchTask('prg-status', async () => {

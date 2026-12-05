@@ -8,8 +8,9 @@ import tempfile
 
 from . import rom
 from .project import ForgeError
+from .resources import ROOT
 
-RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'replay.cjs'
+RUNNER = ROOT / 'tools' / 'replay.cjs'
 REVIEW_RUNNER = RUNNER.with_name('review.cjs')
 MAX_TRACE = 1024 * 1024
 BUTTON_MASK = {button: 1 << bit for bit, button in enumerate(('A', 'B', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT'))}

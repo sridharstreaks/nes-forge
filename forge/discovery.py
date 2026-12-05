@@ -1,14 +1,14 @@
 """Search for replayable gameplay checkpoints from a cartridge alone."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 
 from . import rom
 from .project import ForgeError
+from .resources import ROOT
 
-RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'discover.cjs'
+RUNNER = ROOT / 'tools' / 'discover.cjs'
 DEFAULT_BUDGET = 32_000
 DEFAULT_DEPTH = 3_600
 

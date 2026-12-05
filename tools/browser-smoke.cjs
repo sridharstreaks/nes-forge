@@ -8,9 +8,10 @@ const {resolve} = require('node:path');
 const {chromium} = require('playwright');
 
 const root = resolve(__dirname, '..');
-const [fixtureArg, batmanPath] = process.argv.slice(2);
+const [fixtureArg, fixturePath] = process.argv.slice(2);
 const batman = fixtureArg === '--batman';
-const romFixture = batman ? batmanPath : fixtureArg;
+const hostProof = fixtureArg === '--host' ? fixturePath : null;
+const romFixture = hostProof ? null : batman ? fixturePath : fixtureArg;
 
 function startStudio() {
   const server = spawn(process.env.PYTHON || 'python3', ['-m', 'forge', 'serve', '--port', '0'], {
@@ -84,6 +85,28 @@ async function smoke() {
     await visible(page, 'Inspect ROM');
     assert.equal(await page.locator('#adapter-build').isVisible(), false);
     assert.equal(await page.locator('#adapter-review-save').isVisible(), false);
+
+    if (hostProof) {
+      await page.locator('#adapter-rom').setInputFiles(resolve(hostProof, 'Signal-Depot.nes'));
+      await page.getByRole('heading', {name: 'Signal-Depot', exact: true}).waitFor();
+      await (await visible(page, 'Inspect ROM')).click();
+      await page.getByText('Find stage transitions', {exact: true}).click();
+      await page.locator('#host-first').fill('100');
+      await page.locator('#host-last').fill('170');
+      await page.locator('#host-watches').fill('0701');
+      await page.locator('#host-replay').setInputFiles(resolve(hostProof, 'original-replay.json'));
+      const save = page.getByRole('button', {name: 'Save transition report'});
+      await page.waitForFunction(() => !document.querySelector('#host-export').disabled);
+      const download = page.waitForEvent('download');
+      await save.click();
+      const report = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+      const transition = report.candidates.find(call => call.peak_watched_changes > 0);
+      assert.equal(report.status, 'review-required');
+      assert.equal(report.watched_ram_changes[0x701], 1);
+      assert.ok(transition);
+      await page.locator('#host-calls button').first().click();
+      assert.match(await page.locator('#prg-origin').inputValue(), /^\$[A-F0-9]{4}$/);
+    }
 
     if (romFixture) {
       await page.locator('#adapter-rom').setInputFiles(resolve(romFixture));

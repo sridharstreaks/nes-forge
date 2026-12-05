@@ -202,6 +202,21 @@
               <ul id="terrain-candidates"></ul>
             </details>
             <details class="bench-body">
+              <summary>Find stage transitions</summary>
+              <p class="bench-note">Choose a replay that enters a stage. Studio shows which calls redraw the scene and which RAM the replay used.</p>
+              <div class="bench-fields">
+                <label>First frame<input id="host-first" type="number" min="1" max="36000" value="1"></label>
+                <label>Last frame (optional)<input id="host-last" type="number" min="1" max="36000"></label>
+                <label>Stage RAM addresses (optional)<input id="host-watches" maxlength="56" placeholder="007D, 05FD"></label>
+              </div>
+              <div class="actions">
+                <label class="button file-button">Analyze replay<input type="file" id="host-replay" accept=".json"></label>
+                <button type="button" id="host-export" disabled>Save transition report</button>
+              </div>
+              <p class="bench-note" id="host-status" role="status"></p>
+              <ul id="host-calls"></ul>
+            </details>
+            <details class="bench-body">
               <summary>Audit level quality</summary>
               <form id="quality-form" class="adapter-form">
                 <p class="bench-note">Open the ROM and choose a matching Studio replay or TAS movie. Add saved original-stage audits to compare observed ranges.</p>

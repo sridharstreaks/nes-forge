@@ -12,9 +12,10 @@ import zipfile
 
 from .. import patches, replay, rom
 from ..project import ForgeError, fields
+from ..resources import ROOT
 from . import chase_art as art
 
-EXAMPLE = Path(__file__).resolve().parents[2] / 'examples' / 'chase'
+EXAMPLE = ROOT / 'examples' / 'chase'
 UPSTREAM = EXAMPLE / 'chase-upstream.zip'
 UPSTREAM_HASH = '111403aec9244bae6d1393a67b1f7a0801fc2a3280f1f24602a3809bcd56ccb7'
 STAGE = EXAMPLE / 'cobalt-circuit.json'

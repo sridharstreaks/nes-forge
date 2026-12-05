@@ -9,8 +9,9 @@ import tempfile
 
 from . import rom
 from .project import ForgeError
+from .resources import ROOT
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'tools' / 'mesen-trace.lua'
+SCRIPT = ROOT / 'tools' / 'mesen-trace.lua'
 
 
 def executable():

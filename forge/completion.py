@@ -9,8 +9,9 @@ import tempfile
 from . import build, rom
 from .adapters import batman, mitsume
 from .project import ForgeError
+from .resources import ROOT
 
-RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'complete.cjs'
+RUNNER = ROOT / 'tools' / 'complete.cjs'
 DEFAULT_BUDGET = 24_000
 PROFILES = ('mitsume', 'signal', 'batman')
 

@@ -57,7 +57,7 @@ def make_data(project):
 
 def compile_project(project):
     validate(project)
-    assembly = assemble(RUNTIME.read_text(encoding='utf-8') + '\n' + make_data(project))
+    assembly = assemble(RUNTIME.read_text(encoding='utf-8') + '\n' + make_data(project), prefer_zero_page=False)
     source = json.dumps(project, sort_keys=True, separators=(',', ':')).encode()
     data = MAGIC + struct.pack('<H', len(source)) + source
     if len(assembly.code) > SOURCE_OFFSET or SOURCE_OFFSET + len(data) > PRG_LENGTH - 6:

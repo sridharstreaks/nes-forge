@@ -1,0 +1,29 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run unit and JSNES replay tests
+        run: python -m unittest discover -s tests -v
+      - name: Build and install the wheel
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
+          python -m pip install "$RUNNER_TEMP"/wheels/streaksnes-*.whl
+      - name: Verify installed runtime assets
+        working-directory: ${{ runner.temp }}
+        run: |
+          streaksnes --help
+          python -c 'from forge import embedded, replay, server; assert embedded.STAGE.is_file(); assert replay.RUNNER.is_file(); assert (server.ROOT / "web/vendor/jsnes.js").is_file()'
