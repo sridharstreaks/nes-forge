@@ -161,6 +161,10 @@ python3 -m forge apply-patch signal.nes extension.bps patched.nes
 
 The ZIP includes the built base cartridge and extension patch under `examples/cartridges`. Open `signal-below.nes` in ROM Lab, then apply `root-relay.bps` to play or download the three-room build.
 
+### Embedded-stage prototype
+
+`python3 -m forge prove-embedded output --mesen /path/to/Mesen` builds a playable original UxROM cartridge and a BPS patch that inserts **Relay Switchroom**. The command verifies entry, completion, and return to the host from cold boot in JSNES and Mesen before writing the results. See the [build guide and host requirements](examples/embedded/README.md).
+
 ### Edit an existing build
 
 Open the included `signal-below.nes` in ROM Lab. In **Program ROM**, disassemble PRG offset `00CF` to find `LDA #$07`. Under **Byte edits and patch export**, import `examples/quick-step-prg.json` and select **Play edited ROM**. The example changes the movement repeat delay. It produces a binary edit against the packaged base cartridge.

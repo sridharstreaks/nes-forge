@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import adapters, ai, analysis_ai, build, completion, discovery, fds, mesen, movies, patches, prg, quality, replay, rom, server, terrain
+from . import adapters, ai, analysis_ai, build, completion, discovery, embedded, fds, mesen, movies, patches, prg, quality, replay, rom, server, terrain
 from .adapters import batman, chase, mitsume, stallar
 from .project import ForgeError, apply_plan
 
@@ -76,6 +76,7 @@ def cli():
         'extend-stallar': ('Append columns to Stallar’s opening from the released ROM', ('rom', 'output')),
         'extend-mitsume': ('Insert an authored area into the supported Mitsume ROM', ('rom', 'output')),
         'extend-batman': ('Insert Switchyard Relay and build its BPS patch', ('rom', 'output')),
+        'prove-embedded': ('Build and verify the original UxROM embedded-stage demo', ('output',)),
     }
     for action, (help_text, positionals) in arguments.items():
         command = options.add_parser(action, help=help_text)
@@ -117,6 +118,8 @@ def cli():
     options.choices['extend-stallar'].add_argument('--stage', type=Path, default=stallar.STAGE)
     options.choices['extend-mitsume'].add_argument('--stage', type=Path, default=mitsume.STAGE)
     options.choices['extend-batman'].add_argument('--stage', type=Path, default=batman.STAGE)
+    options.choices['prove-embedded'].add_argument('--stage', type=Path, default=embedded.STAGE)
+    options.choices['prove-embedded'].add_argument('--mesen', type=Path)
     options.choices['verify-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
     options.choices['verify-adapter'].add_argument('--rom', type=Path)
     options.choices['review-adapter'].add_argument('adapter', choices=adapters.ADAPTERS)
@@ -268,6 +271,16 @@ def cli():
                 output.write_bytes(target)
                 (args.output / 'Batman-Extended.bps').write_bytes(patch)
                 write_json(args.output / 'build.json', report)
+                print(emit_json(report), end='')
+            case 'prove-embedded':
+                base, target, patch, baseline, extension, report = embedded.prove(read_json(args.stage), args.mesen)
+                args.output.mkdir(parents=True, exist_ok=True)
+                (args.output / 'Signal-Depot.nes').write_bytes(base)
+                (args.output / 'Signal-Depot-Extended.nes').write_bytes(target)
+                (args.output / 'Relay-Switchroom.bps').write_bytes(patch)
+                write_json(args.output / 'original-replay.json', baseline)
+                write_json(args.output / 'extension-replay.json', extension)
+                write_json(args.output / 'proof.json', report)
                 print(emit_json(report), end='')
     except (OSError, ValueError, RecursionError) as error:
         parser.exit(1, f'streaksnes: {error}\n')
