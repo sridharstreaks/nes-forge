@@ -58,8 +58,8 @@ async function binary(file) {
   return btoa(blocks.join(''));
 }
 
-async function fileJSON(file) {
-  if (file.size > 256 * 1024) throw new Error('This JSON file is larger than 256 KiB.');
+async function fileJSON(file, maxBytes = 256 * 1024) {
+  if (file.size > maxBytes) throw new Error('This JSON file is larger than ' + maxBytes / 1024 + ' KiB.');
   return JSON.parse(await file.text());
 }
 

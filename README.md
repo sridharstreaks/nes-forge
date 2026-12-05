@@ -106,12 +106,21 @@ Both terrain commands use Mesen 2 and accept `--mesen`, `--first-frame`, and `--
 
 ### Audit levels against the original ROM
 
-Open **ROM Lab → Mesen runtime trace → Audit level quality** with any NES ROM Mesen can run. Select a matching version 2 replay and a gameplay window up to 3,600 frames. Save audits from multiple representative original areas of the same ROM revision. Open the candidate ROM and its own replay, then attach the saved original audits to compare the measured ranges. The audit needs no game adapter and makes no model calls.
+Open **ROM Lab → Mesen runtime trace → Audit level quality** with any NES ROM Mesen can run. Select a matching version 2 replay or a supported TAS movie and a gameplay window up to 3,600 frames. Save audits from multiple representative original areas of the same ROM revision. Open the candidate ROM and its own replay, then attach the saved original audits to compare the measured ranges. The audit makes no model calls.
 
 ```sh
 python3 -m forge audit-replay original.nes original-route.json original-audit.json --first-frame 1000
 python3 -m forge audit-replay extension.nes extension-route.json extension-audit.json --first-frame 1200 --map extension.tmj
 python3 -m forge compare-audits extension-audit.json comparison.json --baseline original-audit.json
+```
+
+TAS import supports power-on NTSC NesHawk `.bk2` movies with a single NES controller and text FCEUX `.fm2` movies with a single active controller. The movie must declare an MD5 or SHA-1 matching the complete ROM or its PRG and CHR bytes. Studio binds the resulting replay to the complete ROM SHA-256. The current limit is 2 MiB and the replay covers up to the first 36,000 frames. Savestate starts, nonstandard input devices, resets, and binary FM2 input are excluded. Mesen must reproduce a gameplay checkpoint before the audit or converted replay is offered.
+
+Studio can recognize the first progression in the supported USA revisions of Street Fighter 2010 and Batman. Include that transition in the replay window by choosing an endpoint beyond it. For other revisions or earlier routes, provide independently observed RAM checkpoints as a JSON array through **Movie RAM checkpoints** or `--checkpoints`. For example, the format is `[{"frame": 2548, "label": "First arena completed", "memory": [[171, 1]]}]`. Addresses are decimal internal RAM offsets. Mesen checks each value at the specified frame. A mismatching movie does not produce an audit.
+
+```sh
+python3 -m forge audit-replay original.nes route.bk2 original-audit.json --first-frame 875 --last-frame 2780
+python3 -m forge audit-replay original.nes route.fm2 original-audit.json --checkpoints expected.json
 ```
 
 An optional finite orthogonal Tiled map supplies static metrics. Mark solid terrain with the Studio export's **Solid terrain** layer or an uncompressed tile layer of that name. Use **Enemy spawns** for object placements. The report measures solid coverage, spawn density, and the maximum spawn markers in any 256 × 240 window. Add original maps with the same layer conventions to compare these metrics. Treat them as layout observations because activation and engine slot limits depend on the game.

@@ -204,9 +204,10 @@
             <details class="bench-body">
               <summary>Audit level quality</summary>
               <form id="quality-form" class="adapter-form">
-                <p class="bench-note">Open the original or patched ROM, then choose a matching gameplay replay. Add saved original-stage audits to compare observed ranges.</p>
+                <p class="bench-note">Open the ROM and choose a matching Studio replay or TAS movie. Add saved original-stage audits to compare observed ranges.</p>
                 <div class="bench-fields">
-                  <label>Controller replay<input type="file" id="quality-replay" accept=".json" required></label>
+                  <label>Controller replay or TAS movie<input type="file" id="quality-replay" accept=".json,.bk2,.fm2" required></label>
+                  <label>Movie RAM checkpoints (optional)<input type="file" id="quality-checkpoints" accept=".json" disabled></label>
                   <label>Tiled map (optional)<input type="file" id="quality-map" accept=".tmj,.json"></label>
                   <label>Original-stage audit files (optional)<input type="file" id="quality-baselines" accept=".json" multiple></label>
                   <label>First gameplay frame<input id="quality-first" type="number" min="1" max="36000" value="1" required></label>
@@ -215,6 +216,7 @@
                 <div class="actions">
                   <button type="submit" id="quality-run">Run quality audit</button>
                   <button type="button" id="quality-save" disabled>Save quality audit</button>
+                  <button type="button" id="quality-save-replay" hidden>Save verified replay</button>
                 </div>
                 <p class="bench-note" id="quality-status" role="status"></p>
                 <ul id="quality-metrics" hidden></ul>

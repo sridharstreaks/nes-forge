@@ -263,12 +263,25 @@ const qualityLabels = {
 const qualityValue = (name, value) => value === null ? 'unmeasured'
   : name.endsWith('_share') ? (100 * value).toFixed(1) + '%' : String(value);
 
+function auditMovieFormat(file) {
+  return file?.name.match(/\.(bk2|fm2)$/i)?.[1].toLowerCase();
+}
+
+$('quality-replay').addEventListener('change', () => {
+  const [file] = $('quality-replay').files;
+  const checkpoints = $('quality-checkpoints');
+  checkpoints.disabled = !auditMovieFormat(file);
+  if (checkpoints.disabled) checkpoints.value = '';
+});
+
 document.addEventListener('forge-cartridge-loaded', () => {
   qualityRevision++;
   qualityAudit = null;
   $('quality-form').reset();
+  $('quality-checkpoints').disabled = true;
   $('quality-run').disabled = false;
   $('quality-save').disabled = true;
+  $('quality-save-replay').hidden = true;
   $('quality-metrics').hidden = true;
   note('quality-status', '');
 });
@@ -278,6 +291,8 @@ $('quality-form').addEventListener('submit', benchTask('quality-status', async e
   const revision = ++qualityRevision;
   const rom = state.rom;
   const [traceFile] = $('quality-replay').files;
+  const [checkpointsFile] = $('quality-checkpoints').files;
+  const format = auditMovieFormat(traceFile);
   const [mapFile] = $('quality-map').files;
   const baselineFiles = [...$('quality-baselines').files];
   if (baselineFiles.length > 8) throw new Error('Choose up to eight original-stage audits.');
@@ -287,18 +302,27 @@ $('quality-form').addEventListener('submit', benchTask('quality-status', async e
   qualityAudit = null;
   $('quality-run').disabled = true;
   $('quality-save').disabled = true;
+  $('quality-save-replay').hidden = true;
   metrics.hidden = true;
   note('quality-status', 'Measuring sprite pressure in Mesen…');
   try {
-    const [trace, map, baselines] = await Promise.all([fileJSON(traceFile), mapFile ? fileJSON(mapFile) : null,
-      Promise.all(baselineFiles.map(fileJSON))]);
+    const maxAuditFile = 2 * 1024 * 1024;
+    if (format && traceFile.size > maxAuditFile) throw new Error('This movie is larger than 2 MiB.');
+    const [input, checkpoints, map, baselines] = await Promise.all([
+      format ? binary(traceFile) : fileJSON(traceFile, maxAuditFile), checkpointsFile ? fileJSON(checkpointsFile) : null,
+      mapFile ? fileJSON(mapFile) : null, Promise.all(baselineFiles.map(file => fileJSON(file, maxAuditFile))),
+    ]);
     if (revision !== qualityRevision) return;
-    const audit = await api('audit-replay', {rom, trace, map, first_frame: first, last_frame: last});
+    const source = format ? {movie: input, movie_format: format, checkpoints} : {trace: input};
+    const audit = await api('audit-replay', {rom, ...source, map, first_frame: first, last_frame: last});
     if (revision !== qualityRevision) return;
     qualityAudit = audit;
     $('quality-save').disabled = false;
+    $('quality-save-replay').hidden = !audit.replay;
     const values = {...audit.runtime, ...audit.map};
-    const summary = `Audited frames ${audit.first_frame}–${audit.last_frame}. ` +
+    const check = audit.verification?.checks.at(-1);
+    const verified = check ? `Verified in Mesen at frame ${check.frame}. ${check.label}. ` : '';
+    const summary = verified + `Audited frames ${audit.first_frame}–${audit.last_frame}. ` +
       `${audit.runtime.sprite_enabled_frames} frames sampled with sprites enabled.`;
     const rows = Object.entries(qualityLabels).filter(([key]) => key in values).map(([metric, label]) =>
       make('li', label + ' · ' + qualityValue(metric, values[metric])));
@@ -323,6 +347,7 @@ $('quality-form').addEventListener('submit', benchTask('quality-status', async e
   }
 }));
 click('quality-save', () => download(stem(state.romName) + '-quality.json', qualityAudit));
+click('quality-save-replay', () => download(stem(state.romName) + '-mesen-replay.json', qualityAudit.replay));
 
 function terrainControls() {
   $('terrain-verify').disabled = !terrainBench.report || !codeBench.plan || terrainBench.busy;

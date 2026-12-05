@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from . import mesen, rom, terrain
+from . import mesen, movie_checkpoints, movies, rom, terrain
 from .project import ForgeError
 
 SCRIPT = mesen.SCRIPT.with_name('mesen-quality.lua')
@@ -51,17 +51,36 @@ def sprite_report(output, window):
 
 
 def audit(binary, trace, program=None, *, first_frame=1, last_frame=None, tiled=None):
+    return measure(binary, trace, program, first_frame, last_frame, tiled)
+
+
+def audit_movie(binary, raw, format_name, program=None, *, first_frame=1, last_frame=None, tiled=None, checks=None):
+    trace, movie = movies.import_movie(binary, raw, format_name)
+    return measure(binary, trace, program, first_frame, last_frame, tiled, movie=movie, checks=checks)
+
+
+def measure(binary, trace, program, first_frame, last_frame, tiled, *, movie=None, checks=None):
     cart = rom.inspect(binary)
     window = terrain.replay_window(cart, trace, first_frame, last_frame)
     static = inspect_map(tiled) if tiled is not None else None
     config = (f'local firstFrame, lastFrame = {window.first}, {window.last}\n'
               f'local inputs = {mesen.lua_inputs(window.inputs)}\n')
+    if movie is not None:
+        witness, expected, profile = movie_checkpoints.configuration(cart, checks, window.last)
+        config += witness
+    else:
+        config += 'local movieChecks, movieProfile = {}, nil\n'
     output = mesen.run_script(binary, config + SCRIPT.read_text(encoding='utf-8'), program)
-    return {'version': 1, 'method': METHOD, 'rom_sha256': cart.sha256,
-            'first_frame': window.first, 'last_frame': window.last,
-            'replay_sha256': hashlib.sha256(json.dumps(trace, sort_keys=True, separators=(',', ':')).encode()).hexdigest(),
-            'runtime': sprite_report(output, window), 'map': static,
-            'unmeasured': ['collision reachability', 'damage reaction time', 'active enemy slots', 'softlocks']}
+    report = {'version': 1, 'method': METHOD, 'rom_sha256': cart.sha256,
+              'first_frame': window.first, 'last_frame': window.last,
+              'runtime': sprite_report(output, window), 'map': static,
+              'unmeasured': ['collision reachability', 'damage reaction time', 'active enemy slots', 'softlocks']}
+    if movie is not None:
+        verification = movie_checkpoints.verified(output, expected, profile, window.last)
+        trace = {**trace, 'frames': window.last, 'inputs': window.inputs, 'checks': verification['checks']}
+        report.update(movie=movie, verification=verification, replay=trace)
+    report['replay_sha256'] = hashlib.sha256(json.dumps(trace, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    return report
 
 
 def integer(value, minimum, maximum):

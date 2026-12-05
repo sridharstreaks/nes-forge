@@ -97,8 +97,12 @@ def handle(path, data):
     if path == '/api/verify-terrain':
         return terrain.verify(decode(data['rom']), data['trace'], data['plan'])
     if path == '/api/audit-replay':
-        return quality.audit(decode(data['rom']), data['trace'], first_frame=data.get('first_frame', 1),
-                             last_frame=data.get('last_frame'), tiled=data.get('map'))
+        binary = decode(data['rom'])
+        options = {'first_frame': data.get('first_frame', 1), 'last_frame': data.get('last_frame'), 'tiled': data.get('map')}
+        if 'movie' in data:
+            return quality.audit_movie(binary, decode(data['movie']), data.get('movie_format'),
+                                       checks=data.get('checkpoints'), **options)
+        return quality.audit(binary, data['trace'], **options)
     if path == '/api/compare-audits':
         return quality.compare(data['candidate'], data['baselines'])
     if path == '/api/read-chr':

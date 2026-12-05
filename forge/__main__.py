@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from . import adapters, ai, analysis_ai, build, completion, discovery, fds, mesen, patches, prg, quality, replay, rom, server, terrain
+from . import adapters, ai, analysis_ai, build, completion, discovery, fds, mesen, movies, patches, prg, quality, replay, rom, server, terrain
 from .adapters import batman, chase, mitsume, stallar
 from .project import ForgeError, apply_plan
 
@@ -56,7 +56,7 @@ def cli():
         'mesen-trace': ('Record CPU RAM and physical PRG access in Mesen', ('rom', 'output')),
         'find-terrain': ('Rank candidate terrain data from a replay in Mesen', ('rom', 'trace', 'output')),
         'verify-terrain': ('Compare background tiles after a controlled PRG edit', ('rom', 'trace', 'plan', 'output')),
-        'audit-replay': ('Measure NES sprite pressure and optional Tiled layout metrics', ('rom', 'trace', 'output')),
+        'audit-replay': ('Audit a Studio replay, BK2 or FM2 against a NES cartridge', ('rom', 'trace', 'output')),
         'compare-audits': ('Compare a candidate audit with original-stage references', ('candidate', 'output')),
         'explain-prg': ('Generate AI observations for a PRG listing', ('rom', 'brief', 'output')),
         'edit-prg': ('Apply length-preserving byte edits to a matching PRG', ('rom', 'plan', 'output')),
@@ -101,6 +101,7 @@ def cli():
         command.add_argument('--first-frame', type=int, default=1)
         command.add_argument('--last-frame', type=int)
     options.choices['audit-replay'].add_argument('--map', type=Path, dest='tiled')
+    options.choices['audit-replay'].add_argument('--checkpoints', type=Path, help='RAM checkpoint array for a movie')
     options.choices['compare-audits'].add_argument('--baseline', type=Path, action='append', required=True)
     options.choices['discover'].add_argument('--budget', type=int, default=discovery.DEFAULT_BUDGET)
     options.choices['discover'].add_argument('--depth', type=int, default=discovery.DEFAULT_DEPTH)
@@ -171,10 +172,20 @@ def cli():
                     report = terrain.verify(source, trace, read_json(args.plan), args.mesen, **frames)
                 write_json(args.output, report)
             case 'audit-replay':
-                trace = replay.parse_trace(read_binary(args.trace, replay.MAX_TRACE))
-                tiled = read_json(args.tiled) if args.tiled else None
-                write_json(args.output, quality.audit(read_binary(args.rom), trace, args.mesen,
-                                                      first_frame=args.first_frame, last_frame=args.last_frame, tiled=tiled))
+                source = read_binary(args.rom)
+                format_name = args.trace.suffix.lower().removeprefix('.')
+                options = {'first_frame': args.first_frame, 'last_frame': args.last_frame,
+                           'tiled': read_json(args.tiled) if args.tiled else None}
+                if format_name in ('bk2', 'fm2'):
+                    checks = replay.parse_trace(read_binary(args.checkpoints, replay.MAX_TRACE)) if args.checkpoints else None
+                    report = quality.audit_movie(source, read_binary(args.trace, movies.MAX_MOVIE), format_name,
+                                                 args.mesen, checks=checks, **options)
+                else:
+                    if args.checkpoints:
+                        raise ForgeError('Use --checkpoints with a BK2 or FM2 movie.')
+                    trace = json.loads(read_binary(args.trace, movies.MAX_MOVIE))
+                    report = quality.audit(source, trace, args.mesen, **options)
+                write_json(args.output, report)
             case 'compare-audits':
                 write_json(args.output, quality.compare(read_json(args.candidate), [read_json(path) for path in args.baseline]))
             case 'edit-prg':

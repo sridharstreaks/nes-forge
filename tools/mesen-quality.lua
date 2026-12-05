@@ -5,6 +5,39 @@ local oam = emu.memType.nesSpriteRam
 local sampled, spriteFrames, overflowFrames, maxSprites = 0, 0, 0, 0
 local enabled, height, nextLine, rowsByHeight
 local peak, peakLine, over, active
+local movieIndex, previousGameplay, movieMotion, movieFinished = 1, nil, false, false
+
+local function verifyMovie()
+    if movieFinished then return end
+    local ram = emu.memType.nesInternalRam
+    local function mismatch(watches)
+        for _, pair in ipairs(watches) do
+            local value = emu.read(pair[1], ram)
+            if value ~= pair[2] then return pair[1], value end
+        end
+    end
+    local check = movieChecks[movieIndex]
+    if check and frame == check[1] then
+        local address, value = mismatch(check[2])
+        if address then
+            print(string.format("MOVIE mismatch %d %d %d", frame, address, value))
+            movieFinished = true
+        else
+            print("MOVIE match " .. frame)
+            movieIndex = movieIndex + 1
+        end
+    elseif movieProfile then
+        local health = emu.read(movieProfile[3], ram)
+        if health < 1 or health > movieProfile[4] then return end
+        movieMotion = movieMotion or (previousGameplay ~= nil and (mask & 0xf3) ~= 0)
+        if movieMotion and not mismatch(movieProfile[2]) then
+            print(string.format("MOVIE transition %d %d %d", previousGameplay, frame, health))
+            movieFinished = true
+        elseif not previousGameplay and not mismatch(movieProfile[1]) then
+            previousGameplay = frame
+        end
+    end
+end
 
 local function captureFrame()
     return frame + 1 >= firstFrame and frame < lastFrame
@@ -96,6 +129,7 @@ emu.addEventCallback(function()
     if captureFrame() and not nextLine then start(emu.getState()) end
     local capture = captureFrame() and nextLine ~= nil
     frame = frame + 1
+    if frame <= lastFrame and (movieProfile or movieChecks[movieIndex]) then verifyMovie() end
     if not capture then return end
     countUntil(240)
     nextLine = nil
